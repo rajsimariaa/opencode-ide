@@ -5,8 +5,24 @@ use std::time::Duration;
 
 use opencode_client::binary;
 
+/// True when a runnable `opencode` is actually present.
+///
+/// `binary::resolve()` never fails on Windows (its last resort is
+/// `cmd.exe /C opencode`, resolved at spawn time), so probing with
+/// `--version` is the only reliable check — CI runners don't have the CLI
+/// and must skip these tests.
 fn opencode_available() -> bool {
-    binary::resolve().is_ok()
+    let Ok(resolved) = binary::resolve() else {
+        return false;
+    };
+    std::process::Command::new(&resolved.program)
+        .args(&resolved.prefix_args)
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }
 
 /// Spawn -> ready -> list/create session -> clean shutdown, asserting the
