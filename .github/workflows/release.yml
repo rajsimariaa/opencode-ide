@@ -85,7 +85,7 @@ jobs:
           # upload — this also keeps latest.json URLs byte-exact.
           for f in dist/*; do
             base=$(basename "$f")
-            safe=${base// /./}
+            safe=$(printf '%s' "$base" | tr ' ' '.')
             if [ "$base" != "$safe" ]; then mv "$f" "dist/$safe"; fi
           done
           ls -la dist/
