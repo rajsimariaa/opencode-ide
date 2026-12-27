@@ -1,0 +1,12 @@
+[package]
+name = "pty_mux"
+version = "0.1.0"
+edition = "2024"
+description = "Multiple portable-pty sessions with bounded buffering and clean teardown"
+
+[dependencies]
+portable-pty = "0.9"
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

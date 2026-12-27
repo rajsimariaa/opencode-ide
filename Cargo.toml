@@ -1,0 +1,9 @@
+[workspace] 
+resolver = "2" 
+members = [ 
+    "crates/core", 
+    "crates/opencode_client", 
+    "crates/pty_mux", 
+    "crates/fs_git", 
+    "src-tauri", 
+]

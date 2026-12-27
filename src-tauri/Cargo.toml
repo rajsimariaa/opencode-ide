@@ -1,0 +1,26 @@
+[package]
+name = "opencode-ide"
+version = "0.1.0"
+description = "Desktop IDE for OpenCode: chat, file tree, diffs, and an integrated terminal"
+edition = "2024"
+
+[lib]
+name = "opencode_ide_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+opencode_core = { path = "../crates/core" }
+pty_mux = { path = "../crates/pty_mux" }
+fs_git = { path = "../crates/fs_git" }
+opencode_client = { path = "../crates/opencode_client" }
+base64 = "0.22"
+rfd = "0.18"
+dunce = "1"
+futures-util = "0.3"

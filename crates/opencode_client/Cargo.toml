@@ -1,0 +1,26 @@
+[package]
+name = "opencode_client"
+version = "0.1.0"
+edition = "2024"
+description = "Spawns and monitors `opencode serve`, streams SSE events, and calls the HTTP API"
+
+[dependencies]
+tokio = { version = "1", features = [
+    "rt-multi-thread",
+    "macros",
+    "sync",
+    "time",
+    "process",
+    "io-util",
+] }
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"

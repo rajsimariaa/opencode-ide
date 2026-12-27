@@ -1,0 +1,18 @@
+[package]
+name = "fs_git"
+version = "0.1.0"
+edition = "2024"
+description = "Workspace-scoped file tree, watcher, and git status/diff for opencode-ide"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+ignore = "0.4"
+notify = "9"
+# Local status/diff only — no SSH/HTTPS, which avoids vendored OpenSSL.
+git2 = { version = "0.22", default-features = false }
+dunce = "1"
+
+[dev-dependencies]
+tempfile = "3"
