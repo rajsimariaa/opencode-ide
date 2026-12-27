@@ -2,7 +2,7 @@
 # CI builds the Windows/Linux/macOS installers and publishes the GitHub
 # Release automatically (~7 minutes after the tag lands).
 #
-#   powershell -File scripts/release.ps1 -Version 0.1.3 -Message "what changed"
+#   powershell -File scripts/release.ps1 -Version 0.1.4 -Message "what changed"
 #
 #   -DryRun   show what would change, touch nothing
 #   -NoPush   commit + tag locally only (for testing the flow)
@@ -15,6 +15,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# Always operate from the repo root (parent of scripts/).
+Set-Location (Split-Path $PSScriptRoot -Parent)
+
+# Write UTF-8 WITHOUT a BOM (Set-Content -Encoding utf8 adds one in
+# Windows PowerShell 5.1, and the Tauri config parser rejects a BOM).
+function Write-Utf8NoBom([string]$Path, [string]$Content) {
+    [System.IO.File]::WriteAllText($Path, $Content)
+}
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
     Write-Error "Version must be semver X.Y.Z (got: $Version)"
@@ -43,7 +52,8 @@ if (git tag -l $tag) {
 }
 
 # Current version (from tauri.conf.json) for reporting.
-$conf = Get-Content src-tauri/tauri.conf.json -Raw
+$confPath = "src-tauri/tauri.conf.json"
+$conf = [System.IO.File]::ReadAllText($confPath)
 if ($conf -match '"version":\s*"([^"]+)"') {
     $current = $Matches[1]
 } else {
@@ -63,20 +73,22 @@ if ($DryRun) {
 
 # 1. Bump the three version sources (Cargo.lock refreshes via cargo metadata).
 $conf = $conf -replace '"version":\s*"[^"]+"', ('"version": "' + $Version + '"')
-Set-Content src-tauri/tauri.conf.json $conf -NoNewline -Encoding utf8
+Write-Utf8NoBom $confPath $conf
 
-$pkg = Get-Content package.json -Raw
+$pkgPath = "package.json"
+$pkg = [System.IO.File]::ReadAllText($pkgPath)
 $pkg = $pkg -replace ('"version":\s*"' + [regex]::Escape($current) + '"'), ('"version": "' + $Version + '"')
-Set-Content package.json $pkg -NoNewline -Encoding utf8
+Write-Utf8NoBom $pkgPath $pkg
 
-$cargo = Get-Content src-tauri/Cargo.toml -Raw
+$cargoPath = "src-tauri/Cargo.toml"
+$cargo = [System.IO.File]::ReadAllText($cargoPath)
 $cargo = $cargo -replace ('(?m)^version = "' + [regex]::Escape($current) + '"'), ('version = "' + $Version + '"')
-Set-Content src-tauri/Cargo.toml $cargo -NoNewline -Encoding utf8
+Write-Utf8NoBom $cargoPath $cargo
 
 # Verify every file actually changed.
-$ok = (Select-String src-tauri/tauri.conf.json -Pattern ('"version": "' + $Version + '"')) -and
-      (Select-String package.json -Pattern ('"version": "' + $Version + '"')) -and
-      (Select-String src-tauri/Cargo.toml -Pattern ('(?m)^version = "' + $Version + '"'))
+$ok = ((Select-String $confPath -Pattern ('"version": "' + $Version + '"')) -and
+       (Select-String $pkgPath -Pattern ('"version": "' + $Version + '"')) -and
+       (Select-String $cargoPath -Pattern ('(?m)^version = "' + $Version + '"')))
 if (-not $ok) {
     Write-Error "Version bump did not apply everywhere - aborting."
     exit 1
