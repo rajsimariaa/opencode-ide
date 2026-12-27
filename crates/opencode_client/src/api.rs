@@ -460,8 +460,12 @@ mod tests {
 
     #[test]
     fn path_normalization() {
-        assert_eq!(normalize_path(r"C:\foo\"), normalize_path("c:/foo"));
+        // Trailing-separator trimming works everywhere…
         assert_eq!(normalize_path("/a/b/"), normalize_path("/a/b"));
         assert_ne!(normalize_path("/a"), normalize_path("/b"));
+        // …but separator folding and case-insensitivity only happen on
+        // Windows (on Unix `\` is a filename char and case matters).
+        #[cfg(windows)]
+        assert_eq!(normalize_path(r"C:\foo\"), normalize_path("c:/foo"));
     }
 }
