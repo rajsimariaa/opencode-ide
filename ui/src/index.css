@@ -36,14 +36,14 @@ body,
   position: relative;
   height: 2px;
   overflow: hidden;
-  background: #27272a;
+  background: var(--color-zinc-800);
 }
 .work-shimmer::after {
   content: "";
   position: absolute;
   inset: 0;
   width: 40%;
-  background: linear-gradient(90deg, transparent, #22d3ee, transparent);
+  background: linear-gradient(90deg, transparent, var(--color-cyan-500), transparent);
   animation: work-shimmer 1.1s linear infinite;
 }
 @keyframes work-shimmer {
@@ -72,7 +72,7 @@ body,
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #a1a1aa;
+  background: var(--color-zinc-400);
   animation: think-bounce 1s ease-in-out infinite;
 }
 .think-dot:nth-child(2) {
@@ -80,4 +80,92 @@ body,
 }
 .think-dot:nth-child(3) {
   animation-delay: 0.3s;
+}
+
+/* End-of-run stats bar slides in under the last message. */
+@keyframes result-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.result-bar {
+  animation: result-in 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+
+/* ---------- themes ----------
+   Tailwind v4 utilities resolve to var(--color-*), so overriding the
+   variables under [data-theme] restyles every utility at once.
+   Specificity ties with Tailwind's :root defaults; these come later in
+   the cascade, so they win on <html> and inherit down. */
+
+[data-theme="emerald"] {
+  --color-cyan-50: #ecfdf5;
+  --color-cyan-300: #6ee7b7;
+  --color-cyan-400: #34d399;
+  --color-cyan-500: #10b981;
+  --color-cyan-600: #059669;
+  --color-cyan-700: #047857;
+  --color-cyan-800: #065f46;
+  --color-cyan-950: #022c22;
+}
+
+[data-theme="violet"] {
+  --color-cyan-50: #f5f3ff;
+  --color-cyan-300: #c4b5fd;
+  --color-cyan-400: #a78bfa;
+  --color-cyan-500: #8b5cf6;
+  --color-cyan-600: #7c3aed;
+  --color-cyan-700: #6d28d9;
+  --color-cyan-800: #4c1d95;
+  --color-cyan-950: #1e1b4b;
+}
+
+[data-theme="daylight"] {
+  /* zinc ramp inverted for a light canvas (tinted cool, not dead gray) */
+  --color-zinc-950: #f6f7f9;
+  --color-zinc-900: #eef0f3;
+  --color-zinc-800: #e2e5ea;
+  --color-zinc-700: #cbd0d8;
+  --color-zinc-600: #9aa2ad;
+  --color-zinc-500: #767e8a;
+  --color-zinc-400: #5b636e;
+  --color-zinc-300: #41474f;
+  --color-zinc-200: #272b31;
+  --color-zinc-100: #121417;
+  /* accent: cyan slot → blue */
+  --color-cyan-50: #eff6ff;
+  --color-cyan-300: #93c5fd;
+  --color-cyan-400: #60a5fa;
+  --color-cyan-500: #3b82f6;
+  --color-cyan-600: #2563eb;
+  --color-cyan-700: #1d4ed8;
+  --color-cyan-800: #1e40af;
+  --color-cyan-950: #172554;
+  /* signals darkened so they stay readable on light surfaces */
+  --color-green-300: #16a34a;
+  --color-green-400: #15803d;
+  --color-green-500: #16a34a;
+  --color-green-600: #15803d;
+  --color-green-700: #15803d;
+  --color-green-900: #bbf7d0;
+  --color-green-950: #f0fdf4;
+  --color-red-300: #b91c1c;
+  --color-red-400: #dc2626;
+  --color-red-500: #ef4444;
+  --color-red-700: #b91c1c;
+  --color-red-800: #991b1b;
+  --color-red-900: #fee2e2;
+  --color-red-950: #fef2f2;
+  --color-amber-200: #b45309;
+  --color-amber-300: #b45309;
+  --color-amber-400: #b45309;
+  --color-amber-500: #d97706;
+  --color-amber-800: #fcd34d;
+  --color-amber-900: #fef3c7;
+  --color-amber-950: #fffbeb;
 }

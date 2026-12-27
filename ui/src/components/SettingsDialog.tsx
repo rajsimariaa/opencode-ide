@@ -4,13 +4,148 @@ import {
   type OcCredential,
   type OcIntegration,
 } from "../lib/opencode";
+import { THEME_NAMES, THEMES, type ThemeName } from "../lib/themes";
+import {
+  MAX_SIDEBAR_W,
+  MIN_SIDEBAR_W,
+  useUi,
+} from "../store";
 
 interface SettingsDialogProps {
   open: boolean;
   onClose: () => void;
 }
 
-type Tab = "keys" | "signins" | "saved";
+type Tab = "keys" | "signins" | "saved" | "appearance";
+
+/** Settings → Appearance: themes, terminal font size, layout sizes. */
+function AppearanceTab() {
+  const theme = useUi((s) => s.theme);
+  const termFont = useUi((s) => s.termFont);
+  const sidebarW = useUi((s) => s.sidebarW);
+  const termH = useUi((s) => s.termH);
+  const setTheme = useUi((s) => s.setTheme);
+  const setTermFont = useUi((s) => s.setTermFont);
+  const setSidebarW = useUi((s) => s.setSidebarW);
+  const setTermH = useUi((s) => s.setTermH);
+  const resetLayout = useUi((s) => s.resetLayout);
+
+  return (
+    <div className="space-y-7">
+      {/* Themes */}
+      <section>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Theme
+        </h3>
+        <div className="grid grid-cols-4 gap-3">
+          {THEME_NAMES.map((name) => {
+            const def = THEMES[name];
+            const active = theme === name;
+            return (
+              <button
+                key={name}
+                className={`rounded-lg border p-2 text-left transition-colors ${
+                  active
+                    ? "border-cyan-600 bg-zinc-800"
+                    : "border-zinc-700 bg-zinc-950/60 hover:border-zinc-500"
+                }`}
+                onClick={() => setTheme(name as ThemeName)}
+              >
+                <span
+                  className="mb-2 flex h-10 w-full items-center gap-1.5 rounded border border-black/20 px-2"
+                  style={{ background: def.swatch[0] }}
+                >
+                  <span
+                    className="h-5 w-5 rounded"
+                    style={{ background: def.swatch[1] }}
+                  />
+                  <span
+                    className="h-5 flex-1 rounded"
+                    style={{ background: def.swatch[2] }}
+                  />
+                </span>
+                <span
+                  className={`block text-xs ${active ? "text-cyan-300" : "text-zinc-300"}`}
+                >
+                  {def.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Terminal font size */}
+      <section>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Terminal font size — <span className="font-mono text-zinc-300">{termFont}px</span>
+        </h3>
+        <input
+          type="range"
+          min={10}
+          max={22}
+          step={1}
+          value={termFont}
+          onChange={(e) => setTermFont(Number(e.target.value))}
+          className="w-full accent-cyan-500"
+        />
+        <div className="mt-1 flex justify-between font-mono text-[10px] text-zinc-600">
+          <span>10px</span>
+          <span>22px</span>
+        </div>
+      </section>
+
+      {/* Layout sizes */}
+      <section>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Layout
+        </h3>
+        <div className="space-y-4">
+          <div>
+            <div className="mb-1 flex justify-between text-xs text-zinc-400">
+              <span>Sidebar width</span>
+              <span className="font-mono text-zinc-300">{sidebarW}px</span>
+            </div>
+            <input
+              type="range"
+              min={MIN_SIDEBAR_W}
+              max={MAX_SIDEBAR_W}
+              step={4}
+              value={sidebarW}
+              onChange={(e) => setSidebarW(Number(e.target.value))}
+              className="w-full accent-cyan-500"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex justify-between text-xs text-zinc-400">
+              <span>Terminal height</span>
+              <span className="font-mono text-zinc-300">{termH}px</span>
+            </div>
+            <input
+              type="range"
+              min={140}
+              max={900}
+              step={10}
+              value={Math.min(termH, 900)}
+              onChange={(e) => setTermH(Number(e.target.value))}
+              className="w-full accent-cyan-500"
+            />
+          </div>
+          <button
+            className="rounded border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+            onClick={resetLayout}
+          >
+            Reset layout to defaults
+          </button>
+        </div>
+        <p className="mt-3 text-[11px] text-zinc-600">
+          You can also drag the edges: the sidebar's right edge and the
+          terminal's top edge. Sizes are remembered per machine.
+        </p>
+      </section>
+    </div>
+  );
+}
 
 /**
  * Settings dialog: enter API keys and sign in to providers — the same
@@ -167,6 +302,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     { id: "keys", label: "API Keys" },
     { id: "signins", label: "Sign-ins" },
     { id: "saved", label: `Saved (${credentials.length})` },
+    { id: "appearance", label: "Appearance" },
   ];
 
   return (
@@ -380,6 +516,8 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
               )}
             </div>
           )}
+
+          {tab === "appearance" && <AppearanceTab />}
         </div>
       </div>
     </div>

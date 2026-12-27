@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 
 import { b64ToBytes, onPtyExit, onPtyOutput, pty } from "../lib/tauri";
 import {
+  forEachTerminal,
   getTerminal,
   registerSession,
   registerTerminal,
@@ -12,6 +13,7 @@ import {
   unregisterSession,
   unregisterTerminal,
 } from "../lib/terminalRegistry";
+import { THEMES } from "../lib/themes";
 import { useUi } from "../store";
 
 /** Trailing debounce for resize storms (window drag, split changes, ...). */
@@ -19,28 +21,8 @@ const RESIZE_DEBOUNCE_MS = 120;
 /** Cap xterm's own scrollback so runaway output can't bloat the renderer. */
 const SCROLLBACK_LINES = 5000;
 
-const THEME = {
-  background: "#09090b",
-  foreground: "#e4e4e7",
-  cursor: "#22d3ee",
-  selectionBackground: "#3f3f46",
-  black: "#18181b",
-  red: "#f87171",
-  green: "#4ade80",
-  yellow: "#facc15",
-  blue: "#60a5fa",
-  magenta: "#c084fc",
-  cyan: "#22d3ee",
-  white: "#e4e4e7",
-  brightBlack: "#52525b",
-  brightRed: "#fca5a5",
-  brightGreen: "#86efac",
-  brightYellow: "#fde047",
-  brightBlue: "#93c5fd",
-  brightMagenta: "#d8b4fe",
-  brightCyan: "#67e8f9",
-  brightWhite: "#fafafa",
-};
+/** Custom event: appearance changed — every view should re-fit. */
+const REFIT_EVENT = "ocide-refit";
 
 interface TerminalViewProps {
   /** Stable tab id (UI identity). */
@@ -87,12 +69,12 @@ function TerminalView({ id, cwd, active }: TerminalViewProps) {
 
     const term = new Terminal({
       fontFamily: '"Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace',
-      fontSize: 13,
+      fontSize: useUi.getState().termFont,
       lineHeight: 1.2,
       cursorBlink: true,
       scrollback: SCROLLBACK_LINES,
       allowProposedApi: true,
-      theme: THEME,
+      theme: THEMES[useUi.getState().theme].xterm,
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
@@ -174,7 +156,14 @@ function TerminalView({ id, cwd, active }: TerminalViewProps) {
     const ro = new ResizeObserver(() => scheduleResize());
     ro.observe(container);
     scheduleResize();
-    return () => ro.disconnect();
+    // Appearance changes (theme / font size) re-fit every view: font size
+    // changes the cell metrics, so cols/rows must be recomputed.
+    const onRefit = () => scheduleResize();
+    window.addEventListener(REFIT_EVENT, onRefit);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener(REFIT_EVENT, onRefit);
+    };
   }, [scheduleResize]);
 
   // Fit when the tab becomes visible (hidden containers report 0x0).
@@ -210,6 +199,19 @@ function nextTabId(): string {
 export function TerminalPanel() {
   const { tabs, activeTabId, workspaceRoot, addTab, removeTab, markExited, setActiveTab } =
     useUi();
+  const theme = useUi((s) => s.theme);
+  const termFont = useUi((s) => s.termFont);
+
+  // Push appearance changes into every live xterm instance, then ask each
+  // view to re-fit (font size changes cols/rows).
+  useEffect(() => {
+    const xtermTheme = THEMES[theme].xterm;
+    forEachTerminal((term) => {
+      term.options.theme = xtermTheme;
+      term.options.fontSize = termFont;
+    });
+    window.dispatchEvent(new Event(REFIT_EVENT));
+  }, [theme, termFont]);
 
   // Global PTY event listeners: dispatch output to the owning xterm instance.
   //

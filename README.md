@@ -58,6 +58,11 @@ opencode-ai` or your package manager of choice); the IDE spawns
 - **Integrated terminal** — multi-tab `xterm.js` ⇄ `portable-pty` with
   backpressure, debounced resize, scrollback caps, and clean process-tree
   teardown on exit.
+- **Appearance** — four themes (Midnight / Emerald / Violet / Daylight),
+  terminal font size 10–22 px, and drag-resizable sidebar & terminal edges —
+  all persisted per machine.
+- **Run stats** — every finished agent run reports its duration, total
+  tokens, and throughput (`✓ Done · 12.4s · 8.3k tokens · 672 tok/s`).
 
 ## Layout
 

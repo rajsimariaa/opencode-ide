@@ -34,8 +34,48 @@ export default function App() {
     workspaceRoot,
     setWorkspaceRoot,
     setGitStatus,
+    sidebarW,
+    termH,
+    setSidebarW,
+    setTermH,
   } = useUi();
   const ocStatus = useChat((s) => s.status);
+
+  // ---- panel drag resizing (persisted by the store) ----
+  const startSidebarDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = useUi.getState().sidebarW;
+    const move = (ev: MouseEvent) =>
+      setSidebarW(startW + (ev.clientX - startX));
+    const up = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+
+  const startTermDrag = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startH = useUi.getState().termH;
+    const move = (ev: MouseEvent) => setTermH(startH - (ev.clientY - startY));
+    const up = () => {
+      document.removeEventListener("mousemove", move);
+      document.removeEventListener("mouseup", up);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+    document.addEventListener("mousemove", move);
+    document.addEventListener("mouseup", up);
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+  };
 
   useEffect(() => {
     appInfo().then(setInfo).catch((e) => setInfo(`IPC error: ${String(e)}`));
@@ -164,25 +204,43 @@ export default function App() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        {/* Left sidebar */}
+        {/* Left sidebar (draggable edge) */}
         {sidebarOpen && (
-          <aside className="w-64 shrink-0 overflow-hidden border-r border-zinc-800 bg-zinc-900/50">
-            <FileExplorer />
-          </aside>
+          <>
+            <aside
+              style={{ width: sidebarW }}
+              className="shrink-0 overflow-hidden border-r border-zinc-800 bg-zinc-900/50"
+            >
+              <FileExplorer />
+            </aside>
+            <div
+              className="w-1.5 shrink-0 cursor-col-resize bg-zinc-900/50 transition-colors hover:bg-cyan-800/70 active:bg-cyan-600"
+              onMouseDown={startSidebarDrag}
+              title="Drag to resize"
+            />
+          </>
         )}
 
         {/* Center pane */}
         <CenterPane />
       </div>
 
-      {/* Bottom terminal panel (collapsible — hidden with CSS so the shells
-          keep running; unmounting would kill every session) */}
-      <section
-        className={`h-56 shrink-0 border-t border-zinc-800 ${terminalOpen ? "" : "hidden"}`}
-        aria-hidden={!terminalOpen}
-      >
-        <TerminalPanel />
-      </section>
+      {/* Bottom terminal panel — hidden with CSS (not unmounted) so the
+          shells keep running; draggable top edge resizes it. */}
+      <div className={terminalOpen ? "shrink-0" : "hidden"}>
+        <div
+          className="h-1.5 cursor-row-resize bg-zinc-900/50 transition-colors hover:bg-cyan-800/70 active:bg-cyan-600"
+          onMouseDown={startTermDrag}
+          title="Drag to resize"
+        />
+        <section
+          style={{ height: termH, maxHeight: "75vh" }}
+          className="shrink-0 border-t border-zinc-800"
+          aria-hidden={!terminalOpen}
+        >
+          <TerminalPanel />
+        </section>
+      </div>
 
       {/* Settings: API keys & provider sign-ins */}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

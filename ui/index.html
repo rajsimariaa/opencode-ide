@@ -4,6 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>OpenCode IDE</title>
+    <script>
+      // Apply the persisted theme before first paint (no flash on reload).
+      try {
+        var a = JSON.parse(localStorage.getItem("ocide.appearance") || "{}");
+        if (a.theme) document.documentElement.dataset.theme = a.theme;
+      } catch (e) {}
+    </script>
   </head>
   <body class="h-full overflow-hidden bg-zinc-950 text-zinc-100">
     <div id="root" class="h-full"></div>

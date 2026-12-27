@@ -40,3 +40,8 @@ export function unregisterSession(sessionId: string): void {
 export function tabForSession(sessionId: string): string | undefined {
   return sessionToTab.get(sessionId);
 }
+
+/** Apply a callback to every live terminal (theme / font-size changes). */
+export function forEachTerminal(cb: (term: Terminal, sessionId: string) => void): void {
+  for (const [id, term] of terminals) cb(term, id);
+}

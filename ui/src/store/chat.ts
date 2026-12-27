@@ -30,6 +30,17 @@ export interface StreamingBlock {
   text: string;
 }
 
+/** Summary of a finished agent run, shown at the end of the result. */
+export interface RunResult {
+  status: "ok" | "failed" | "interrupted";
+  /** Wall-clock seconds the run took. */
+  durationSec: number;
+  /** Input + output + reasoning tokens summed over the run's steps. */
+  totalTokens: number;
+  /** totalTokens / durationSec */
+  tokPerSec: number;
+}
+
 interface ChatState {
   status: OcStatus;
   sessions: OcSession[];
@@ -45,6 +56,8 @@ interface ChatState {
   workingSince: number | null;
   /** Human-readable current activity, e.g. "Running shell" / "Writing". */
   activity: string | null;
+  /** Stats of the last finished run (duration / tokens / throughput). */
+  runResult: RunResult | null;
   /** Tool inputs keyed by call id (for HITL diff previews). */
   toolInputs: Record<string, Record<string, unknown>>;
   /** Active model of the current session (`Model.Ref` shape). */
@@ -76,6 +89,34 @@ function toolActivity(name: string): string {
   return `Running ${n.charAt(0).toUpperCase()}${n.slice(1)}`;
 }
 
+/** Tokens accumulated over the current run (reset at execution start). */
+let runTokens = 0;
+
+/** Sum the token counters of one `session.step.ended` payload. */
+function stepTokens(tokens: unknown): number {
+  const t = tokens as
+    | { input?: number; output?: number; reasoning?: number }
+    | undefined;
+  if (!t) return 0;
+  return (t.input ?? 0) + (t.output ?? 0) + (t.reasoning ?? 0);
+}
+
+/** Build the end-of-run stats bar from the run's start time and tokens. */
+function buildRunResult(
+  status: RunResult["status"],
+  workingSince: number | null,
+): RunResult {
+  const durationSec = workingSince
+    ? Math.max(0.1, (Date.now() - workingSince) / 1000)
+    : 0;
+  return {
+    status,
+    durationSec,
+    totalTokens: runTokens,
+    tokPerSec: durationSec > 0 ? runTokens / durationSec : 0,
+  };
+}
+
 export const useChat = create<ChatState>((set, get) => ({
   status: { state: "disconnected" },
   sessions: [],
@@ -89,6 +130,7 @@ export const useChat = create<ChatState>((set, get) => ({
   listenersReady: false,
   workingSince: null,
   activity: null,
+  runResult: null,
   toolInputs: {},
   currentModel: null,
 
@@ -147,6 +189,7 @@ export const useChat = create<ChatState>((set, get) => ({
       currentModel: null,
       workingSince: null,
       activity: null,
+      runResult: null,
     });
     try {
       set({ messages: await loadMessages(id) });
@@ -209,6 +252,7 @@ export const useChat = create<ChatState>((set, get) => ({
 
     // A workspace can be opened with no sessions at all — create one on
     // the first message instead of silently dropping the prompt.
+    runTokens = 0;
     let sessionId = get().activeSessionId;
     if (!sessionId) {
       try {
@@ -260,6 +304,7 @@ export const useChat = create<ChatState>((set, get) => ({
         liveTools: [],
         workingSince: Date.now(),
         activity: "Sending…",
+        runResult: null,
       }));
       await oc.prompt(sessionId, text, files);
     } catch (e) {
@@ -471,25 +516,44 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
       break;
     }
 
+    case "session.step.ended": {
+      // Per-step token counters → run total (displayed when the run ends).
+      runTokens += stepTokens(d.tokens);
+      break;
+    }
+
     case "session.execution.started": {
+      runTokens = 0;
       set({
         busy: true,
         streaming: null,
         liveTools: [],
         workingSince: Date.now(),
         activity: "Thinking…",
+        runResult: null,
       });
       break;
     }
     case "session.execution.succeeded":
     case "session.execution.failed":
     case "session.execution.interrupted": {
+      const status: RunResult["status"] =
+        e.type === "session.execution.succeeded"
+          ? "ok"
+          : e.type === "session.execution.failed"
+            ? "failed"
+            : "interrupted";
+      // Only build stats when we actually observed the run's start (a
+      // mid-run reload has no start time and would show 0.0s / 0 tokens).
+      const startedAt = get().workingSince;
+      const result = startedAt ? buildRunResult(status, startedAt) : null;
       set({
         busy: false,
         streaming: null,
         liveTools: [],
         workingSince: null,
         activity: null,
+        runResult: result,
       });
       // Reload authoritative history (assistant parts, tools, reasoning).
       const sid = get().activeSessionId;

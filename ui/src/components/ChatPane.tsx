@@ -384,6 +384,7 @@ export function ChatPane() {
     currentModel,
     workingSince,
     activity,
+    runResult,
     selectSession,
     newSession,
     deleteSession,
@@ -653,6 +654,36 @@ export function ChatPane() {
         {permissions.map((p) => (
           <PermissionCard key={p.id} perm={p} />
         ))}
+        {runResult && (
+          <div
+            className={`result-bar my-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 font-mono text-xs ${
+              runResult.status === "ok"
+                ? "border-green-900 bg-green-950/40 text-green-400"
+                : runResult.status === "failed"
+                  ? "border-red-900 bg-red-950/40 text-red-400"
+                  : "border-amber-900 bg-amber-950/40 text-amber-400"
+            }`}
+            title="Run statistics"
+          >
+            <span className="font-semibold">
+              {runResult.status === "ok"
+                ? "✓ Done"
+                : runResult.status === "failed"
+                  ? "✕ Failed"
+                  : "■ Stopped"}
+            </span>
+            <span>{runResult.durationSec.toFixed(1)}s</span>
+            <span className="opacity-40">·</span>
+            <span>
+              {runResult.totalTokens >= 1000
+                ? `${(runResult.totalTokens / 1000).toFixed(1)}k`
+                : runResult.totalTokens}{" "}
+              tokens
+            </span>
+            <span className="opacity-40">·</span>
+            <span>{Math.round(runResult.tokPerSec)} tok/s</span>
+          </div>
+        )}
         {error && (
           <div className="my-2 rounded border border-red-900 bg-red-950/40 px-3 py-2 text-xs text-red-400">
             {error}

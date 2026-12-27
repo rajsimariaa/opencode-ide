@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import type { FileNode, GitStatusEntry } from "./lib/tauri";
+import type { FileNode } from "./lib/tauri";
+import { applyDocumentTheme, isThemeName, type ThemeName } from "./lib/themes";
 
 export interface TerminalTab {
   id: string;
@@ -20,10 +21,77 @@ export interface CenterTab {
   staged?: boolean;
 }
 
+// ---------- persisted layout & appearance ----------
+
+const LAYOUT_KEY = "ocide.layout";
+const APPEARANCE_KEY = "ocide.appearance";
+
+export const DEFAULT_SIDEBAR_W = 256;
+export const DEFAULT_TERM_H = 224;
+export const MIN_SIDEBAR_W = 180;
+export const MAX_SIDEBAR_W = 480;
+export const MIN_TERM_H = 140;
+
+const clamp = (v: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, v));
+
+function loadLayout(): { sidebarW: number; termH: number } {
+  try {
+    const raw = localStorage.getItem(LAYOUT_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as { sidebarW?: number; termH?: number };
+      return {
+        sidebarW: clamp(v.sidebarW ?? DEFAULT_SIDEBAR_W, MIN_SIDEBAR_W, MAX_SIDEBAR_W),
+        termH: clamp(v.termH ?? DEFAULT_TERM_H, MIN_TERM_H, 1200),
+      };
+    }
+  } catch {
+    /* corrupted storage — fall back to defaults */
+  }
+  return { sidebarW: DEFAULT_SIDEBAR_W, termH: DEFAULT_TERM_H };
+}
+
+function loadAppearance(): { theme: ThemeName; termFont: number } {
+  try {
+    const raw = localStorage.getItem(APPEARANCE_KEY);
+    if (raw) {
+      const v = JSON.parse(raw) as { theme?: unknown; termFont?: number };
+      return {
+        theme: isThemeName(v.theme) ? v.theme : "midnight",
+        termFont: clamp(Math.round(v.termFont ?? 13), 10, 22),
+      };
+    }
+  } catch {
+    /* corrupted storage — fall back to defaults */
+  }
+  return { theme: "midnight", termFont: 13 };
+}
+
+// Debounced persistence: drag sliders fire on every mousemove.
+let persistTimer: number | null = null;
+function schedulePersist(key: string, value: unknown): void {
+  if (persistTimer) window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      /* storage full/blocked — layout just won't persist */
+    }
+  }, 250);
+}
+
 interface UiState {
   workspaceRoot: string | null;
   sidebarOpen: boolean;
   terminalOpen: boolean;
+
+  // Layout (persisted)
+  sidebarW: number;
+  termH: number;
+
+  // Appearance (persisted)
+  theme: ThemeName;
+  termFont: number;
 
   // Terminal panel
   tabs: TerminalTab[];
@@ -35,13 +103,18 @@ interface UiState {
 
   // File explorer
   fileTree: FileNode[];
-  gitStatus: GitStatusEntry[];
+  gitStatus: import("./lib/tauri").GitStatusEntry[];
   /** Expanded directory paths (for lazy tree rendering). */
   expandedDirs: Set<string>;
 
   setWorkspaceRoot: (root: string | null) => void;
   toggleSidebar: () => void;
   toggleTerminal: () => void;
+  setSidebarW: (w: number) => void;
+  setTermH: (h: number) => void;
+  resetLayout: () => void;
+  setTheme: (t: ThemeName) => void;
+  setTermFont: (px: number) => void;
   addTab: (tab: TerminalTab) => void;
   removeTab: (id: string) => void;
   markExited: (id: string, exitCode: number | null) => void;
@@ -54,17 +127,27 @@ interface UiState {
   setActiveCenterTab: (id: string) => void;
 
   setFileTree: (tree: FileNode[]) => void;
-  setGitStatus: (status: GitStatusEntry[]) => void;
+  setGitStatus: (status: import("./lib/tauri").GitStatusEntry[]) => void;
   toggleDir: (path: string) => void;
 }
 
 /** The chat tab is always present as the first center tab. */
 const CHAT_TAB: CenterTab = { id: "chat", kind: "chat", title: "Chat" };
 
+const initialLayout = loadLayout();
+const initialAppearance = loadAppearance();
+
 export const useUi = create<UiState>((set) => ({
   workspaceRoot: null,
   sidebarOpen: true,
   terminalOpen: true,
+
+  sidebarW: initialLayout.sidebarW,
+  termH: initialLayout.termH,
+
+  theme: initialAppearance.theme,
+  termFont: initialAppearance.termFont,
+
   tabs: [],
   activeTabId: null,
 
@@ -78,6 +161,40 @@ export const useUi = create<UiState>((set) => ({
   setWorkspaceRoot: (root) => set({ workspaceRoot: root }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
+  setSidebarW: (w) => {
+    const sidebarW = clamp(w, MIN_SIDEBAR_W, MAX_SIDEBAR_W);
+    set({ sidebarW });
+    schedulePersist(LAYOUT_KEY, { sidebarW, termH: useUi.getState().termH });
+  },
+  setTermH: (h) => {
+    const termH = Math.max(MIN_TERM_H, Math.round(h));
+    set({ termH });
+    schedulePersist(LAYOUT_KEY, { sidebarW: useUi.getState().sidebarW, termH });
+  },
+  resetLayout: () => {
+    set({ sidebarW: DEFAULT_SIDEBAR_W, termH: DEFAULT_TERM_H });
+    schedulePersist(LAYOUT_KEY, {
+      sidebarW: DEFAULT_SIDEBAR_W,
+      termH: DEFAULT_TERM_H,
+    });
+  },
+  setTheme: (theme) => {
+    set({ theme });
+    applyDocumentTheme(theme);
+    schedulePersist(APPEARANCE_KEY, {
+      theme,
+      termFont: useUi.getState().termFont,
+    });
+  },
+  setTermFont: (px) => {
+    const termFont = clamp(Math.round(px), 10, 22);
+    set({ termFont });
+    schedulePersist(APPEARANCE_KEY, {
+      theme: useUi.getState().theme,
+      termFont,
+    });
+  },
+
   addTab: (tab) => set((s) => ({ tabs: [...s.tabs, tab], activeTabId: tab.id })),
   removeTab: (id) =>
     set((s) => {
@@ -135,3 +252,7 @@ export const useUi = create<UiState>((set) => ({
       return { expandedDirs: next };
     }),
 }));
+
+// Apply the persisted theme before anything renders (App also re-applies on
+// change; this covers the very first paint after a reload).
+applyDocumentTheme(initialAppearance.theme);
