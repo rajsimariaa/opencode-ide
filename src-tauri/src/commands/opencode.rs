@@ -227,18 +227,36 @@ pub async fn opencode_messages(
 }
 
 /// Send a user prompt; response streaming arrives as `opencode-event`.
+///
+/// `files` carries composer attachments (picked paths or inline base64);
+/// each entry is validated and converted to OpenCode's
+/// `PromptInput.FileAttachment` JSON by [`attach::build_attachment`].
 #[tauri::command]
 pub async fn opencode_prompt(
     state: tauri::State<'_, AppState>,
     session_id: String,
     text: String,
+    files: Option<Vec<crate::commands::attach::AttachSpec>>,
 ) -> Result<(), String> {
-    if text.trim().is_empty() {
+    let has_files = files.as_ref().map(|f| !f.is_empty()).unwrap_or(false);
+    if text.trim().is_empty() && !has_files {
         return Err("prompt text is empty".into());
     }
-    with_api(&state, |api| {
+    let mut body = serde_json::json!({ "text": text });
+    if let Some(files) = files {
+        let mut built = Vec::with_capacity(files.len());
+        for spec in &files {
+            built.push(crate::commands::attach::build_attachment(spec)?);
+        }
+        if !built.is_empty() {
+            body["files"] = serde_json::Value::Array(built);
+        }
+    }
+    with_api(&state, move |api| {
         Box::pin(async move {
-            api.prompt(&session_id, &text).await.map_err(|e| e.to_string())?;
+            api.prompt_with(&session_id, &body)
+                .await
+                .map_err(|e| e.to_string())?;
             Ok(())
         })
     })

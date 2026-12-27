@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { AttachSpec } from "./tauri";
 
 // ---------- Types (mirror crates/opencode_client) ----------
 
@@ -59,12 +60,22 @@ export interface ReasoningPart {
 
 export type AssistantPart = TextPart | ReasoningPart | ToolPart;
 
+/** Attachment as stored in message history (the server inlines files). */
+export interface MessageFile {
+  data?: string;
+  mime?: string;
+  name?: string;
+  source?: { type: string; uri?: string };
+}
+
 export interface ChatMessage {
   id: string;
   type: string;
   time?: Record<string, number>;
   /** user messages */
   text?: string;
+  /** attachments on user messages */
+  files?: MessageFile[];
   /** assistant messages */
   content?: AssistantPart[];
   agent?: string;
@@ -112,8 +123,8 @@ export const oc = {
   createSession: () => invoke<OcSession>("opencode_session_create"),
   messages: (sessionId: string) =>
     invoke<{ data: ChatMessage[] }>("opencode_messages", { sessionId }),
-  prompt: (sessionId: string, text: string) =>
-    invoke<void>("opencode_prompt", { sessionId, text }),
+  prompt: (sessionId: string, text: string, files?: AttachSpec[]) =>
+    invoke<void>("opencode_prompt", { sessionId, text, files }),
   interrupt: (sessionId: string) =>
     invoke<void>("opencode_interrupt", { sessionId }),
   permissions: (sessionId: string) =>

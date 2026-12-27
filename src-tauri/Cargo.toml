@@ -24,3 +24,6 @@ base64 = "0.22"
 rfd = "0.18"
 dunce = "1"
 futures-util = "0.3"
+
+[dev-dependencies]
+tempfile = "3"

@@ -194,12 +194,18 @@ impl ApiClient {
 
     /// `POST /api/session/{id}/prompt` — send a user message.
     pub async fn prompt(&self, session_id: &str, text: &str) -> ClientResult<Value> {
-        let body = serde_json::json!({ "text": text });
+        self.prompt_with(session_id, &serde_json::json!({ "text": text }))
+            .await
+    }
+
+    /// `POST /api/session/{id}/prompt` with a pre-built body (text + optional
+    /// `files` attachments).
+    pub async fn prompt_with(&self, session_id: &str, body: &Value) -> ClientResult<Value> {
         let resp = self
             .checked(
                 reqwest::Method::POST,
                 &format!("/api/session/{session_id}/prompt"),
-                Some(&body),
+                Some(body),
             )
             .await?;
         Ok(resp.json().await?)

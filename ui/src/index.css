@@ -12,3 +12,72 @@ body,
   scrollbar-width: thin;
   scrollbar-color: rgb(63 63 70) transparent;
 }
+
+/* ---------- agent working indicator ---------- */
+
+/* Pulsing dot in the session-bar pill. */
+@keyframes work-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.65);
+  }
+}
+.work-dot {
+  animation: work-dot 0.9s ease-in-out infinite;
+}
+
+/* Indeterminate shimmer bar under the session bar while the agent runs. */
+.work-shimmer {
+  position: relative;
+  height: 2px;
+  overflow: hidden;
+  background: #27272a;
+}
+.work-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, #22d3ee, transparent);
+  animation: work-shimmer 1.1s linear infinite;
+}
+@keyframes work-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+/* Three-dot "thinking" bubble in the message stream. */
+@keyframes think-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-5px);
+    opacity: 1;
+  }
+}
+.think-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #a1a1aa;
+  animation: think-bounce 1s ease-in-out infinite;
+}
+.think-dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.think-dot:nth-child(3) {
+  animation-delay: 0.3s;
+}

@@ -35,9 +35,15 @@ opencode-ai` or your package manager of choice); the IDE spawns
 
 ## Features
 
-- **Chat & agent stream** — streaming responses, tool-call logs, and
-  human-in-the-loop **Accept / Always-allow / Reject** cards with a live diff
-  preview of proposed edits.
+- **Chat & agent stream** — streaming responses, tool-call logs, a live
+  **working indicator** (pulsing pill with activity + elapsed seconds, thinking
+  bubble, shimmer bar), and human-in-the-loop **Accept / Always-allow / Reject**
+  cards with a live diff preview of proposed edits.
+- **Attachments** — attach images & files via the 📎 picker, **paste** (Ctrl+V),
+  or **drag & drop**; thumbnails in the composer, images render in the
+  conversation and open in a lightbox. Picked files are sent as `file://`
+  references; pasted/dropped content rides inline as base64 (≤ 10 MB each,
+  10 attachments max).
 - **Model picker** — choose any model opencode knows (searchable,
   provider-grouped), like the opencode TUI's `/models`.
 - **API keys & sign-in** — Settings (⚙) lets you enter provider API keys and

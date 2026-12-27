@@ -114,6 +114,37 @@ export function onFsEvent(cb: (p: FsEvent) => void): Promise<UnlistenFn> {
   return listen<FsEvent>("fs-event", (e) => cb(e.payload));
 }
 
+// ---------- Attachments ----------
+
+export interface PickedFile {
+  path: string;
+  name: string;
+  size: number;
+}
+
+/** One attachment as consumed by `opencode_prompt`. */
+export interface AttachSpec {
+  name: string;
+  mime?: string;
+  /** "path" = picked on disk (server reads via file:// URI); "inline" = base64. */
+  kind: "path" | "inline";
+  path?: string;
+  /** Raw base64 (no data: prefix) for inline. */
+  data?: string;
+  /** UI-only: data URL for the composer thumbnail (ignored by the backend). */
+  preview?: string;
+}
+
+export const attach = {
+  /** Native multi-select dialog. `kind: "image"` filters to images. */
+  pick: (kind: "image" | "any") => invoke<PickedFile[]>("pick_files", { kind }),
+  /** Read a file as base64 for previews (≤ 8 MB). */
+  read: (path: string) =>
+    invoke<{ name: string; mime: string; data: string }>("read_attachment", {
+      path,
+    }),
+};
+
 // ---------- Misc ----------
 
 export const appInfo = () => invoke<string>("app_info");

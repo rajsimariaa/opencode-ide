@@ -1,9 +1,11 @@
 import { create } from "zustand";
+import type { AttachSpec } from "../lib/tauri";
 import {
   oc,
   onOcEvent,
   onOcStatus,
   type ChatMessage,
+  type MessageFile,
   type OcEvent,
   type OcPermission,
   type OcSession,
@@ -39,6 +41,10 @@ interface ChatState {
   busy: boolean;
   error: string | null;
   listenersReady: boolean;
+  /** When the current agent run started (epoch ms) — drives the elapsed timer. */
+  workingSince: number | null;
+  /** Human-readable current activity, e.g. "Running shell" / "Writing". */
+  activity: string | null;
   /** Tool inputs keyed by call id (for HITL diff previews). */
   toolInputs: Record<string, Record<string, unknown>>;
   /** Active model of the current session (`Model.Ref` shape). */
@@ -50,7 +56,7 @@ interface ChatState {
   selectSession: (id: string) => Promise<void>;
   newSession: () => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
-  sendPrompt: (text: string) => Promise<void>;
+  sendPrompt: (text: string, files?: AttachSpec[]) => Promise<void>;
   interrupt: () => Promise<void>;
   replyPermission: (requestId: string, decision: string) => Promise<void>;
   startServer: (root: string) => Promise<void>;
@@ -64,6 +70,12 @@ async function loadMessages(sessionId: string): Promise<ChatMessage[]> {
   return resp?.data ?? [];
 }
 
+/** "shell" → "Running shell" (activity label for the working pill). */
+function toolActivity(name: string): string {
+  const n = (name || "tool").trim();
+  return `Running ${n.charAt(0).toUpperCase()}${n.slice(1)}`;
+}
+
 export const useChat = create<ChatState>((set, get) => ({
   status: { state: "disconnected" },
   sessions: [],
@@ -75,6 +87,8 @@ export const useChat = create<ChatState>((set, get) => ({
   busy: false,
   error: null,
   listenersReady: false,
+  workingSince: null,
+  activity: null,
   toolInputs: {},
   currentModel: null,
 
@@ -85,7 +99,7 @@ export const useChat = create<ChatState>((set, get) => ({
     await onOcStatus((status) => {
       set({ status });
       if (status.state !== "running") {
-        set({ busy: false, streaming: null });
+        set({ busy: false, streaming: null, workingSince: null, activity: null });
       }
       if (status.state === "running") {
         void get().refreshSessions();
@@ -131,6 +145,8 @@ export const useChat = create<ChatState>((set, get) => ({
       liveTools: [],
       permissions: [],
       currentModel: null,
+      workingSince: null,
+      activity: null,
     });
     try {
       set({ messages: await loadMessages(id) });
@@ -187,8 +203,8 @@ export const useChat = create<ChatState>((set, get) => ({
     }
   },
 
-  sendPrompt: async (text) => {
-    if (!text.trim()) return;
+  sendPrompt: async (text, files) => {
+    if (!text.trim() && !files?.length) return;
     set({ error: null });
 
     // A workspace can be opened with no sessions at all — create one on
@@ -215,6 +231,19 @@ export const useChat = create<ChatState>((set, get) => ({
 
     try {
       // Optimistic user bubble; authoritative history reloads on completion.
+      // Attachments ride along so they're visible before the reload.
+      const optimisticFiles: MessageFile[] | undefined = files?.length
+        ? files.map((f) => ({
+            ...(f.kind === "inline" && f.data
+              ? { data: f.data, mime: f.mime ?? "application/octet-stream" }
+              : {}),
+            name: f.name,
+            source: {
+              type: f.kind === "inline" ? "inline" : "uri",
+              uri: f.path ?? "",
+            },
+          }))
+        : undefined;
       set((st) => ({
         messages: [
           ...st.messages,
@@ -222,16 +251,24 @@ export const useChat = create<ChatState>((set, get) => ({
             id: `local-${Date.now()}`,
             type: "user",
             text,
+            ...(optimisticFiles ? { files: optimisticFiles } : {}),
             time: { created: Date.now() },
           },
         ],
         busy: true,
         streaming: null,
         liveTools: [],
+        workingSince: Date.now(),
+        activity: "Sending…",
       }));
-      await oc.prompt(sessionId, text);
+      await oc.prompt(sessionId, text, files);
     } catch (e) {
-      set({ busy: false, error: String(e) });
+      set({
+        busy: false,
+        workingSince: null,
+        activity: null,
+        error: String(e),
+      });
     }
   },
 
@@ -278,7 +315,13 @@ export const useChat = create<ChatState>((set, get) => ({
     } catch {
       /* already stopped */
     }
-    set({ status: { state: "stopped" }, busy: false, streaming: null });
+    set({
+      status: { state: "stopped" },
+      busy: false,
+      streaming: null,
+      workingSince: null,
+      activity: null,
+    });
   },
 
   setModel: async (providerID, modelID) => {
@@ -318,6 +361,7 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
           ordinal: Number(d.ordinal ?? 0),
           text: "",
         },
+        activity: "Writing…",
       });
       break;
     }
@@ -331,10 +375,12 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
               ordinal: Number(d.ordinal ?? 0),
               text: delta,
             },
+            activity: "Writing…",
           };
         }
         return {
           streaming: { ...s.streaming, text: s.streaming.text + delta },
+          activity: "Writing…",
         };
       });
       break;
@@ -352,16 +398,18 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
 
     case "session.tool.input.started": {
       const id = String(d.id ?? "");
+      const name = String(d.name ?? "tool");
       set((s) => ({
         liveTools: [
           ...s.liveTools.filter((t) => t.id !== id),
           {
             id,
-            name: String(d.name ?? "tool"),
+            name,
             status: "running",
             assistantMessageId: String(d.assistantMessageID ?? ""),
           },
         ],
+        activity: toolActivity(name),
       }));
       break;
     }
@@ -406,6 +454,7 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
         liveTools: s.liveTools.map((t) =>
           t.id === id ? { ...t, status: "completed", output } : t,
         ),
+        activity: "Thinking…",
       }));
       break;
     }
@@ -417,17 +466,31 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
             ? { ...t, status: "error", output: String(d.error ?? "failed") }
             : t,
         ),
+        activity: "Thinking…",
       }));
       break;
     }
 
     case "session.execution.started": {
-      set({ busy: true, streaming: null, liveTools: [] });
+      set({
+        busy: true,
+        streaming: null,
+        liveTools: [],
+        workingSince: Date.now(),
+        activity: "Thinking…",
+      });
       break;
-    }    case "session.execution.succeeded":
+    }
+    case "session.execution.succeeded":
     case "session.execution.failed":
     case "session.execution.interrupted": {
-      set({ busy: false, streaming: null, liveTools: [] });
+      set({
+        busy: false,
+        streaming: null,
+        liveTools: [],
+        workingSince: null,
+        activity: null,
+      });
       // Reload authoritative history (assistant parts, tools, reasoning).
       const sid = get().activeSessionId;
       if (sid) {
@@ -436,6 +499,20 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
         } catch {
           /* keep optimistic view */
         }
+      }
+      break;
+    }
+
+    case "session.idle": {
+      // Defensive: some flows end with idle instead of an execution.* event.
+      if (get().busy) {
+        set({
+          busy: false,
+          streaming: null,
+          liveTools: [],
+          workingSince: null,
+          activity: null,
+        });
       }
       break;
     }

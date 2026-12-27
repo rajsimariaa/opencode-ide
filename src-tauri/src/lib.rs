@@ -49,6 +49,8 @@ pub fn run() {
             commands::opencode::opencode_interrupt,
             commands::opencode::opencode_permissions,
             commands::opencode::opencode_permission_reply,
+            commands::attach::pick_files,
+            commands::attach::read_attachment,
             commands::opencode::opencode_models,
             commands::opencode::opencode_default_model,
             commands::opencode::opencode_set_model,
