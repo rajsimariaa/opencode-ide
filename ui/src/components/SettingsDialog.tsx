@@ -3,7 +3,10 @@ import {
   oc,
   type OcCredential,
   type OcIntegration,
+  type OcSession,
 } from "../lib/opencode";
+import { formatTokens, formatUsd, sumTokens } from "../lib/format";
+import { contextLimitFor, useChat } from "../store/chat";
 import { THEME_NAMES, THEMES, type ThemeName } from "../lib/themes";
 import {
   MAX_SIDEBAR_W,
@@ -16,7 +19,183 @@ interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type Tab = "keys" | "signins" | "saved" | "appearance";
+type Tab = "keys" | "signins" | "saved" | "usage" | "appearance";
+
+/**
+ * Settings → Usage: context-window readout, lifetime token/spend totals,
+ * and a per-session breakdown (live values for the active session).
+ */
+function UsageTab() {
+  const activeSessionId = useChat((s) => s.activeSessionId);
+  const contextTokens = useChat((s) => s.contextTokens);
+  const sessionCost = useChat((s) => s.sessionCost);
+  const sessionTokens = useChat((s) => s.sessionTokens);
+  const currentModel = useChat((s) => s.currentModel);
+  const models = useChat((s) => s.models);
+  const [rows, setRows] = useState<OcSession[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    oc.sessions()
+      .then((s) => {
+        if (!cancelled) {
+          setRows(s);
+          setError(null);
+        }
+      })
+      .catch((e) => {
+        if (!cancelled) setError(String(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const contextLimit = contextLimitFor(models, currentModel);
+  const pct =
+    contextTokens != null && contextLimit
+      ? Math.min(999, Math.round((contextTokens / contextLimit) * 100))
+      : null;
+
+  // Sessions with recorded usage; live values override the active row.
+  const withUsage = (rows ?? [])
+    .map((s) =>
+      s.id === activeSessionId && sessionTokens
+        ? { ...s, tokens: sessionTokens, cost: sessionCost ?? s.cost }
+        : s,
+    )
+    .filter((s) => sumTokens(s.tokens) > 0 || (s.cost ?? 0) > 0);
+  const totals = withUsage.reduce(
+    (acc, s) => ({
+      tokens: acc.tokens + sumTokens(s.tokens),
+      cost: acc.cost + (s.cost ?? 0),
+    }),
+    { tokens: 0, cost: 0 },
+  );
+
+  const barColor =
+    pct == null
+      ? ""
+      : pct >= 90
+        ? "bg-red-500"
+        : pct >= 70
+          ? "bg-amber-500"
+          : "bg-cyan-500";
+
+  return (
+    <div className="space-y-7">
+      {/* Context window */}
+      <section>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Context window
+        </h3>
+        {pct != null && contextTokens != null && contextLimit ? (
+          <>
+            <div className="mb-1.5 flex justify-between gap-3 text-xs">
+              <span className="truncate text-zinc-400">
+                {currentModel
+                  ? `${currentModel.providerID}/${currentModel.id}`
+                  : "Current model"}
+              </span>
+              <span className="shrink-0 font-mono text-zinc-200">
+                {contextTokens.toLocaleString()} /{" "}
+                {contextLimit.toLocaleString()} tokens · {pct}%
+              </span>
+            </div>
+            <div className="h-2 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className={`h-full rounded-full transition-all ${barColor}`}
+                style={{ width: `${Math.min(100, pct)}%` }}
+              />
+            </div>
+            <p className="mt-1.5 text-[11px] text-zinc-600">
+              Prompt size of the latest request (fresh input + cache) — the
+              chat bar shows the same figure live and turns amber/red as the
+              window fills up.
+            </p>
+          </>
+        ) : (
+          <p className="text-sm text-zinc-500">
+            No context data yet — send a prompt and the readout appears here
+            and in the chat bar.
+          </p>
+        )}
+      </section>
+
+      {/* Lifetime totals */}
+      <section>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">
+          Usage across sessions
+        </h3>
+        {error && (
+          <p className="text-sm text-red-400">Could not load usage: {error}</p>
+        )}
+        {!rows && !error && (
+          <p className="text-sm text-zinc-500">Loading usage…</p>
+        )}
+        {rows && (
+          <>
+            <div className="mb-2 flex gap-8 rounded border border-zinc-800 bg-zinc-950/50 px-4 py-2.5">
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-zinc-600">
+                  Tokens
+                </div>
+                <div className="font-mono text-sm text-zinc-100">
+                  {formatTokens(totals.tokens)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-zinc-600">
+                  Spend
+                </div>
+                <div className="font-mono text-sm text-zinc-100">
+                  {formatUsd(totals.cost)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] uppercase tracking-wide text-zinc-600">
+                  Sessions
+                </div>
+                <div className="font-mono text-sm text-zinc-100">
+                  {withUsage.length}
+                </div>
+              </div>
+            </div>
+
+            {withUsage.length === 0 ? (
+              <p className="text-sm text-zinc-500">No usage recorded yet.</p>
+            ) : (
+              <div className="space-y-1">
+                {withUsage.map((s) => (
+                  <div
+                    key={s.id}
+                    className="flex items-center gap-3 rounded border border-zinc-800 bg-zinc-950/50 px-3 py-1.5 text-xs"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-zinc-300">
+                      {s.title || s.id}
+                    </span>
+                    {s.id === activeSessionId && (
+                      <span className="rounded bg-cyan-950 px-1.5 py-0.5 text-[10px] text-cyan-300">
+                        current
+                      </span>
+                    )}
+                    <span className="shrink-0 font-mono text-zinc-400">
+                      {formatTokens(sumTokens(s.tokens))} tok
+                    </span>
+                    <span className="w-16 shrink-0 text-right font-mono text-zinc-400">
+                      {formatUsd(s.cost ?? 0)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
 
 /** Settings → Appearance: themes, terminal font size, layout sizes. */
 function AppearanceTab() {
@@ -302,6 +481,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
     { id: "keys", label: "API Keys" },
     { id: "signins", label: "Sign-ins" },
     { id: "saved", label: `Saved (${credentials.length})` },
+    { id: "usage", label: "Usage" },
     { id: "appearance", label: "Appearance" },
   ];
 
@@ -517,6 +697,7 @@ export function SettingsDialog({ open, onClose }: SettingsDialogProps) {
             </div>
           )}
 
+          {tab === "usage" && <UsageTab />}
           {tab === "appearance" && <AppearanceTab />}
         </div>
       </div>

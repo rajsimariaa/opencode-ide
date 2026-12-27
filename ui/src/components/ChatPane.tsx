@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { attach, fs, type AttachSpec, type FileDiff } from "../lib/tauri";
 import { toFileDiff } from "../lib/diff";
 import type { ChatMessage } from "../lib/opencode";
+import { formatTokens } from "../lib/format";
 import { describeTool } from "../lib/toolDesc";
 import { useUi } from "../store";
-import { useChat, type LiveTool } from "../store/chat";
+import { contextLimitFor, useChat, type LiveTool } from "../store/chat";
 import { DiffView } from "./DiffView";
 import { ModelPicker } from "./ModelPicker";
 
@@ -380,6 +381,8 @@ export function ChatPane() {
     busy,
     error,
     currentModel,
+    models,
+    contextTokens,
     workingSince,
     activity,
     runResult,
@@ -505,6 +508,13 @@ export function ChatPane() {
   const connected = status.state === "running";
   const showThinking = busy && !streaming && liveTools.length === 0;
 
+  // Context-window readout: latest prompt size vs the model's limit.
+  const contextLimit = contextLimitFor(models, currentModel);
+  const contextPct =
+    contextTokens != null && contextLimit
+      ? Math.min(999, Math.round((contextTokens / contextLimit) * 100))
+      : null;
+
   return (
     <div
       className={`flex h-full flex-col ${dragOver ? "ring-2 ring-inset ring-cyan-600" : ""}`}
@@ -570,6 +580,20 @@ export function ChatPane() {
             disabled={!connected}
             onPick={(providerID, modelID) => void setModel(providerID, modelID)}
           />
+        )}
+        {contextPct != null && contextTokens != null && contextLimit && (
+          <span
+            className={`rounded px-2 py-0.5 font-mono text-xs ${
+              contextPct >= 90
+                ? "bg-red-950 text-red-300"
+                : contextPct >= 70
+                  ? "bg-amber-950 text-amber-300"
+                  : "bg-zinc-800 text-zinc-300"
+            }`}
+            title={`${contextTokens.toLocaleString()} of ${contextLimit.toLocaleString()} tokens used in the model's context window`}
+          >
+            Context {formatTokens(contextTokens)} · {contextPct}%
+          </span>
         )}
         {workingSince != null && (
           <span

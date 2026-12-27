@@ -11,11 +11,23 @@ export interface OcStatus {
   error?: string | null;
 }
 
+/** Cumulative token counters (`TokenUsage.Info` on sessions/events). */
+export interface TokenTotals {
+  input?: number;
+  output?: number;
+  reasoning?: number;
+  cache?: { read?: number; write?: number };
+}
+
 export interface OcSession {
   id: string;
   title?: string | null;
   agent?: string | null;
   model?: unknown;
+  /** Lifetime spend of the session, in USD. */
+  cost?: number | null;
+  /** Lifetime token totals of the session. */
+  tokens?: TokenTotals | null;
 }
 
 export interface OcEvent {

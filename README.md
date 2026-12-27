@@ -70,6 +70,10 @@ opencode-ai` or your package manager of choice); the IDE spawns
   all persisted per machine.
 - **Run stats** — every finished agent run reports its duration, total
   tokens, and throughput (`✓ Done · 12.4s · 8.3k tokens · 672 tok/s`).
+- **Context & usage** — a live `Context 271k · 26%` readout in the chat bar
+  (amber/red as the window fills), and **Settings → Usage** with the
+  context-window bar, lifetime token/spend totals, and a per-session
+  breakdown.
 - **No stray windows** — every child console is created hidden
   (`CREATE_NO_WINDOW`) or on a ConPTY pseudoconsole, and a window guard
   hides any console window a descendant tries to open over the IDE.

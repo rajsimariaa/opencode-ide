@@ -8,9 +8,11 @@ import {
   type ChatMessage,
   type MessageFile,
   type OcEvent,
+  type OcModel,
   type OcPermission,
   type OcSession,
   type OcStatus,
+  type TokenTotals,
   type ToolPart,
 } from "../lib/opencode";
 
@@ -63,6 +65,13 @@ interface ChatState {
   toolInputs: Record<string, Record<string, unknown>>;
   /** Active model of the current session (`Model.Ref` shape). */
   currentModel: { providerID: string; id: string } | null;
+  /** Prompt tokens of the latest step — the context-window usage. */
+  contextTokens: number | null;
+  /** Model catalog (kept so context limits can be resolved locally). */
+  models: OcModel[];
+  /** Live cumulative session usage from `session.usage.updated`. */
+  sessionCost: number | null;
+  sessionTokens: TokenTotals | null;
 
   initListeners: () => Promise<void>;
   refreshStatus: () => Promise<void>;
@@ -130,6 +139,19 @@ function buildRunResult(
   };
 }
 
+/** Context-window limit for the active model, resolved from the catalog. */
+export function contextLimitFor(
+  models: OcModel[],
+  m: { providerID: string; id: string } | null,
+): number | null {
+  if (!m) return null;
+  const hit = models.find(
+    (x) =>
+      x.providerID === m.providerID && (x.id === m.id || x.modelID === m.id),
+  );
+  return hit?.limit?.context ?? null;
+}
+
 export const useChat = create<ChatState>((set, get) => ({
   status: { state: "disconnected" },
   sessions: [],
@@ -146,6 +168,10 @@ export const useChat = create<ChatState>((set, get) => ({
   runResult: null,
   toolInputs: {},
   currentModel: null,
+  contextTokens: null,
+  models: [],
+  sessionCost: null,
+  sessionTokens: null,
 
   initListeners: async () => {
     if (get().listenersReady) return;
@@ -158,6 +184,15 @@ export const useChat = create<ChatState>((set, get) => ({
       }
       if (status.state === "running") {
         void get().refreshSessions();
+        // Model catalog (context-window limits) — once per server start.
+        if (get().models.length === 0) {
+          void oc
+            .models()
+            .then((ms) => set({ models: ms }))
+            .catch(() => {
+              /* limits stay unknown — pill just hides */
+            });
+        }
       }
     });
 
@@ -203,6 +238,11 @@ export const useChat = create<ChatState>((set, get) => ({
       workingSince: null,
       activity: null,
       runResult: null,
+      // Per-session usage: context fills in on the next step; totals come
+      // from the sessions list in the Usage panel.
+      contextTokens: null,
+      sessionCost: null,
+      sessionTokens: null,
     });
     try {
       set({ messages: await loadMessages(id) });
@@ -537,6 +577,26 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
     case "session.step.ended": {
       // Per-step token counters → run total (displayed when the run ends).
       runTokens += stepTokens(d.tokens);
+      // Context-window usage: the latest request's prompt size — fresh
+      // input plus cache read/write is what actually sits in the window.
+      const t = d.tokens as TokenTotals | undefined;
+      if (t) {
+        set({
+          contextTokens:
+            (t.input ?? 0) + (t.cache?.read ?? 0) + (t.cache?.write ?? 0),
+        });
+      }
+      break;
+    }
+
+    case "session.usage.updated": {
+      // Live cumulative session totals (spend + tokens) for the Usage panel.
+      set({
+        sessionCost:
+          typeof d.cost === "number" ? d.cost : get().sessionCost,
+        sessionTokens:
+          (d.tokens as TokenTotals | undefined) ?? get().sessionTokens,
+      });
       break;
     }
 
