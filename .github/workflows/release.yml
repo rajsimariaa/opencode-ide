@@ -74,6 +74,7 @@ jobs:
           # Linux
           cp target/release/bundle/appimage/*.AppImage dist/ 2>/dev/null || true
           cp target/release/bundle/deb/*.deb dist/ 2>/dev/null || true
+          cp target/release/bundle/rpm/*.rpm dist/ 2>/dev/null || true
           # macOS
           cp target/release/bundle/dmg/*.dmg dist/ 2>/dev/null || true
           cp target/release/bundle/macos/*.app.tar.gz dist/ 2>/dev/null || true

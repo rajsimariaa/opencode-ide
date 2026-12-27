@@ -17,7 +17,7 @@ Grab the latest installer from the
 | Platform | Artifact |
 |---|---|
 | Windows | `OpenCode-IDE_*_x64-setup.exe` (NSIS installer), `.msi` |
-| Linux | `.AppImage`, `.deb` |
+| Linux | `.AppImage`, `.deb`, `.rpm` |
 | macOS | `.dmg` |
 
 **Which Windows installer?** Prefer the **`_x64-setup.exe`** — it's a
