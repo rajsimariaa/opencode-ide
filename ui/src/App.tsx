@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { appInfo, git, onFsEvent, workspace } from "./lib/tauri";
+import {
+  checkForUpdates,
+  installUpdate,
+  type AvailableUpdate,
+} from "./lib/updater";
 import { useUi } from "./store";
 import { useChat } from "./store/chat";
 import { TerminalPanel } from "./components/TerminalPanel";
@@ -26,6 +31,8 @@ export default function App() {
   const [info, setInfo] = useState("…");
   const [picking, setPicking] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [update, setUpdate] = useState<AvailableUpdate | null>(null);
+  const [updating, setUpdating] = useState(false);
   const {
     sidebarOpen,
     terminalOpen,
@@ -118,6 +125,16 @@ export default function App() {
     refreshStatus();
   }, [workspaceRoot, refreshStatus]);
 
+  // Silent OTA check shortly after startup (no-op offline / in dev builds).
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void checkForUpdates().then((u) => {
+        if (u) setUpdate(u);
+      });
+    }, 8000);
+    return () => window.clearTimeout(t);
+  }, []);
+
   const openWorkspace = async () => {
     if (picking) return;
     setPicking(true);
@@ -177,6 +194,37 @@ export default function App() {
         )}
         <span className="hidden text-xs text-zinc-600 md:inline">{info}</span>
         <div className="ml-auto flex items-center gap-2">
+          {update && (
+            <span
+              className="flex items-center gap-2 rounded border border-cyan-800 bg-cyan-950/60 px-2 py-0.5 text-xs text-cyan-200"
+              title={update.notes || `Version ${update.version} is available`}
+            >
+              <span className="work-dot h-1.5 w-1.5 rounded-full bg-cyan-400" />
+              v{update.version} available
+              <button
+                className="rounded bg-cyan-700 px-2 py-0.5 font-medium text-white hover:bg-cyan-600 disabled:opacity-50"
+                disabled={updating}
+                onClick={async () => {
+                  setUpdating(true);
+                  try {
+                    await installUpdate();
+                  } catch (e) {
+                    setUpdating(false);
+                    alert(`Update failed: ${String(e)}`);
+                  }
+                }}
+              >
+                {updating ? "Installing…" : "Restart to update"}
+              </button>
+              <button
+                className="px-1 text-cyan-400 hover:text-cyan-200"
+                onClick={() => setUpdate(null)}
+                aria-label="Dismiss update notice"
+              >
+                ×
+              </button>
+            </span>
+          )}
           <button
             className="rounded px-2 py-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
             onClick={() => setSettingsOpen(true)}

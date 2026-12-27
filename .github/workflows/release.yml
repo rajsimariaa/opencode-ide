@@ -60,6 +60,8 @@ jobs:
         run: npx tauri build ${{ matrix.build_args }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Signs the updater artifacts; CI reads the key from repo secrets.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
       - name: Collect artifacts
         shell: bash
@@ -75,6 +77,17 @@ jobs:
           # macOS
           cp target/release/bundle/dmg/*.dmg dist/ 2>/dev/null || true
           cp target/release/bundle/macos/*.app.tar.gz dist/ 2>/dev/null || true
+          # OTA: one detached signature per updater artifact (the manifest
+          # embeds these; the plugin verifies the download against them).
+          find target/release/bundle -name '*.sig' -exec cp {} dist/ \;
+          # Normalize names: release assets must be dot-separated (spaces in
+          # raw download URLs break the updater manifest), so rename before
+          # upload — this also keeps latest.json URLs byte-exact.
+          for f in dist/*; do
+            base=$(basename "$f")
+            safe=${base// /./}
+            if [ "$base" != "$safe" ]; then mv "$f" "dist/$safe"; fi
+          done
           ls -la dist/
           # Fail loudly if this platform produced nothing.
           test -n "$(ls -A dist)"
@@ -96,6 +109,53 @@ jobs:
         with:
           path: all-dist
           merge-multiple: true
+
+      # OTA manifest: the updater polls releases/latest/download/latest.json,
+      # which maps each platform to its signed artifact (url + signature).
+      - name: Build latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="${GITHUB_REF_NAME#v}"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}"
+          cd all-dist
+
+          # Required on every release: Windows NSIS + Linux AppImage.
+          WIN=$(ls *_x64-setup.exe | head -n1)
+          WIN_SIG=$(ls *_x64-setup.exe.sig | head -n1)
+          LINUX=$(ls *_amd64.AppImage | head -n1)
+          LINUX_SIG=$(ls *_amd64.AppImage.sig | head -n1)
+          # macOS updater tarball (present when createUpdaterArtifacts ran).
+          MAC=$(ls *.app.tar.gz 2>/dev/null | head -n1 || true)
+          MAC_SIG=""
+          if [ -n "$MAC" ] && [ -f "$MAC.sig" ]; then MAC_SIG="$MAC.sig"; fi
+
+          jq -n \
+            --arg version "$VERSION" \
+            --arg notes "https://github.com/${GITHUB_REPOSITORY}/releases/tag/${GITHUB_REF_NAME}" \
+            --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg win_url "$BASE/$WIN" \
+            --arg win_sig "$(cat "$WIN_SIG")" \
+            --arg linux_url "$BASE/$LINUX" \
+            --arg linux_sig "$(cat "$LINUX_SIG")" \
+            --arg mac_url "$([ -n "$MAC" ] && echo "$BASE/$MAC" || echo '')" \
+            --arg mac_sig "$([ -n "$MAC_SIG" ] && cat "$MAC_SIG" || echo '')" \
+            '{
+              version: $version,
+              notes: $notes,
+              pub_date: $pub_date,
+              platforms: (
+                {
+                  "windows-x86_64":  {url: $win_url,  signature: $win_sig},
+                  "linux-x86_64":    {url: $linux_url, signature: $linux_sig}
+                }
+                + (if ($mac_url != "" and $mac_sig != "")
+                   then {"darwin-aarch64": {url: $mac_url, signature: $mac_sig}}
+                   else {} end)
+              )
+            }' > latest.json
+          echo "Manifest for v$VERSION:"
+          cat latest.json
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

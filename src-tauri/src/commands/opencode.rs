@@ -513,13 +513,78 @@ pub fn open_url(url: String) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| format!("open browser: {e}"))
 }
 
+/// Extract the payload the webview expects from a raw SSE frame.
+///
+/// opencode v2 frames every event as `{id, type, created, data:{...}}`;
+/// the webview's contract is `{type, data}` with `data` carrying the payload
+/// fields directly. Without this unwrap every field read misses by one level:
+/// tool rows showed the literal "tool" (no `name`), live text never appended
+/// (no `delta`), run stats stayed at zero (no `tokens`), and the session
+/// filter never matched (no `sessionID`). Flat frames pass through unchanged,
+/// and only one level is unwrapped so `session.tool.durable`'s own `data`
+/// field survives.
+fn event_payload(frame: serde_json::Value) -> serde_json::Value {
+    match frame {
+        serde_json::Value::Object(mut map) => match map.remove("data") {
+            Some(inner) => inner,
+            None => serde_json::Value::Object(map),
+        },
+        other => other,
+    }
+}
+
 fn forward_event(app: &tauri::AppHandle, ev: ServerEvent) {
+    let payload = event_payload(ev.data);
     let _ = app.emit(
         "opencode-event",
         serde_json::json!({
             "type": ev.event_type,
-            "data": ev.data,
+            "data": payload,
             "id": ev.id,
         }),
     );
+}
+
+#[cfg(test)]
+mod event_frame_tests {
+    use super::event_payload;
+    use serde_json::json;
+
+    #[test]
+    fn unwraps_the_v2_envelope() {
+        let frame = json!({
+            "id": "evt_1",
+            "type": "session.tool.input.started",
+            "created": 1,
+            "data": { "sessionID": "ses_1", "assistantMessageID": "msg_1",
+                      "id": "call_1", "name": "bash" }
+        });
+        let payload = event_payload(frame);
+        assert_eq!(payload["name"], "bash");
+        assert_eq!(payload["sessionID"], "ses_1");
+    }
+
+    #[test]
+    fn flat_frames_pass_through() {
+        let frame = json!({ "type": "session.text.delta", "delta": "hi" });
+        assert_eq!(event_payload(frame)["delta"], "hi");
+    }
+
+    #[test]
+    fn unwraps_exactly_one_level() {
+        // session.tool.durable carries its own `data` field inside the payload.
+        let frame = json!({
+            "type": "session.tool.durable",
+            "data": { "sessionID": "ses_1", "data": { "k": 1 } }
+        });
+        let payload = event_payload(frame);
+        assert_eq!(payload["sessionID"], "ses_1");
+        assert_eq!(payload["data"]["k"], 1);
+    }
+
+    #[test]
+    fn non_object_frames_survive() {
+        assert_eq!(event_payload(json!("raw")), json!("raw"));
+        assert_eq!(event_payload(json!(null)), json!(null));
+    }
 }

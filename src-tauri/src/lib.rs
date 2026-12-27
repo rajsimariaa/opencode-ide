@@ -27,6 +27,8 @@ pub fn run() {
     window_guard::spawn_window_guard();
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,

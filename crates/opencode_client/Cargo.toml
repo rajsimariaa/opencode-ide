@@ -13,7 +13,12 @@ tokio = { version = "1", features = [
     "process",
     "io-util",
 ] }
-reqwest = { version = "0.13", default-features = false, features = ["json", "stream"] }
+# `rustls` (not `rustls-no-provider`) matters: tauri-plugin-updater links
+# reqwest with rustls-no-provider, and cargo unifies features across the
+# workspace — without an explicit provider feature every reqwest Client
+# construction panics ("No rustls crypto provider is configured") in
+# workspace/test builds, before the updater gets a chance to install one.
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls"] }
 futures-util = "0.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

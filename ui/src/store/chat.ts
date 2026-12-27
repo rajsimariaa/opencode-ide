@@ -36,7 +36,7 @@ export interface RunResult {
   status: "ok" | "failed" | "interrupted";
   /** Wall-clock seconds the run took. */
   durationSec: number;
-  /** Input + output + reasoning tokens summed over the run's steps. */
+  /** Input + output + reasoning + cache tokens summed over the run's steps. */
   totalTokens: number;
   /** totalTokens / durationSec */
   tokPerSec: number;
@@ -96,10 +96,22 @@ let runTokens = 0;
 /** Sum the token counters of one `session.step.ended` payload. */
 function stepTokens(tokens: unknown): number {
   const t = tokens as
-    | { input?: number; output?: number; reasoning?: number }
+    | {
+        input?: number;
+        output?: number;
+        reasoning?: number;
+        cache?: { read?: number; write?: number };
+      }
     | undefined;
   if (!t) return 0;
-  return (t.input ?? 0) + (t.output ?? 0) + (t.reasoning ?? 0);
+  // Same total opencode's own TokenUsage.total() computes.
+  return (
+    (t.input ?? 0) +
+    (t.output ?? 0) +
+    (t.reasoning ?? 0) +
+    (t.cache?.read ?? 0) +
+    (t.cache?.write ?? 0)
+  );
 }
 
 /** Build the end-of-run stats bar from the run's start time and tokens. */
