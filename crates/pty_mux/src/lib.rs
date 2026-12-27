@@ -135,13 +135,14 @@ pub fn find_in_path(name: &str) -> Option<PathBuf> {
         return is_executable(as_path).then(|| as_path.to_path_buf());
     }
     let path = std::env::var_os("PATH")?;
-    let mut exts: Vec<&str> = vec![""];
+    // Extensions to try after the bare name. Windows needs PATHEXT-style
+    // suffixes; on Unix the bare name must exist as-is.
     #[cfg(windows)]
-    {
-        exts.extend([".exe", ".cmd", ".bat"]);
-    }
+    let exts: &[&str] = &["", ".exe", ".cmd", ".bat"];
+    #[cfg(unix)]
+    let exts: &[&str] = &[""];
     for dir in std::env::split_paths(&path) {
-        for ext in &exts {
+        for ext in exts {
             let candidate = dir.join(format!("{name}{ext}"));
             if is_executable(&candidate) {
                 return Some(candidate);
