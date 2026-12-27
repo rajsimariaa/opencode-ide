@@ -35,10 +35,12 @@ opencode-ai` or your package manager of choice); the IDE spawns
 
 ## Features
 
-- **Chat & agent stream** — streaming responses, tool-call logs, a live
-  **working indicator** (pulsing pill with activity + elapsed seconds, thinking
-  bubble, shimmer bar), and human-in-the-loop **Accept / Always-allow / Reject**
-  cards with a live diff preview of proposed edits.
+- **Chat & agent stream** — streaming responses, a **human-readable activity
+  log** (`Running command: cargo test`, `Editing file: src/app.ts`, `Searching
+  "todo" in src/` — one compact line per tool call, raw input one click away),
+  a live **working indicator** (pulsing pill with activity + elapsed seconds,
+  thinking bubble, shimmer bar), and human-in-the-loop **Accept /
+  Always-allow / Reject** cards with a live diff preview of proposed edits.
 - **Attachments** — attach images & files via the 📎 picker, **paste** (Ctrl+V),
   or **drag & drop**; thumbnails in the composer, images render in the
   conversation and open in a lightbox. Picked files are sent as `file://`
@@ -63,6 +65,9 @@ opencode-ai` or your package manager of choice); the IDE spawns
   all persisted per machine.
 - **Run stats** — every finished agent run reports its duration, total
   tokens, and throughput (`✓ Done · 12.4s · 8.3k tokens · 672 tok/s`).
+- **No stray windows** — every child console is created hidden
+  (`CREATE_NO_WINDOW`) or on a ConPTY pseudoconsole, and a window guard
+  hides any console window a descendant tries to open over the IDE.
 
 ## Layout
 

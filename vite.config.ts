@@ -17,6 +17,8 @@ export default defineConfig({
     outDir: fileURLToPath(new URL("./ui/dist", import.meta.url)),
     emptyOutDir: true,
     target: "es2022",
-    sourcemap: true,
+    // No source maps in release builds: they roughly double the frontend
+    // bundle size on disk (and inside the installers) for no user benefit.
+    sourcemap: false,
   },
 });

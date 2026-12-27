@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { attach, fs, type AttachSpec, type FileDiff } from "../lib/tauri";
 import { toFileDiff } from "../lib/diff";
 import type { ChatMessage } from "../lib/opencode";
+import { describeTool } from "../lib/toolDesc";
 import { useUi } from "../store";
 import { useChat, type LiveTool } from "../store/chat";
 import { DiffView } from "./DiffView";
@@ -76,15 +77,10 @@ function fileToInline(file: File): Promise<ComposerAttachment> {  return new Pro
 
 function ToolLog({ tool }: { tool: { name: string; status: string; input?: Record<string, unknown>; output?: string } }) {
   const [open, setOpen] = useState(false);
-  const inputSummary = useMemo(() => {
-    if (!tool.input) return "";
-    const v =
-      (tool.input.command as string) ??
-      (tool.input.path as string) ??
-      (tool.input.filePath as string) ??
-      JSON.stringify(tool.input);
-    return v.length > 120 ? v.slice(0, 120) + "…" : v;
-  }, [tool.input]);
+  const desc = useMemo(
+    () => describeTool(tool.name, tool.input),
+    [tool.name, tool.input],
+  );
 
   const statusColor =
     tool.status === "error"
@@ -96,27 +92,35 @@ function ToolLog({ tool }: { tool: { name: string; status: string; input?: Recor
     tool.status === "error" ? "✕" : tool.status === "completed" ? "✓" : "◌";
 
   return (
-    <div className="my-1 rounded border border-zinc-800 bg-zinc-900/60 text-xs">
+    <div className="my-0.5">
+      {/* One compact line: verb + specifics; raw input lives behind ▸. */}
       <button
-        className="flex w-full items-center gap-2 px-2 py-1.5 text-left"
+        className="flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left hover:bg-zinc-900/70"
         onClick={() => setOpen((o) => !o)}
+        title={`${desc.label}${desc.detail ? ` — ${desc.detail}` : ""}`}
       >
         <span className={`${statusColor} ${tool.status === "running" ? "animate-spin" : ""}`}>
           {statusGlyph}
         </span>
-        <span className="font-mono text-cyan-400">{tool.name}</span>
-        <span className="truncate font-mono text-zinc-500">{inputSummary}</span>
-        <span className="ml-auto text-zinc-600">{open ? "▾" : "▸"}</span>
+        <span className="shrink-0 font-medium text-zinc-300">{desc.label}</span>
+        {desc.detail && (
+          <span className="truncate font-mono text-[11px] text-zinc-500">
+            {desc.detail}
+          </span>
+        )}
+        <span className="ml-auto shrink-0 text-[10px] text-zinc-600">
+          {open ? "▾" : "▸"}
+        </span>
       </button>
       {open && (
-        <div className="border-t border-zinc-800 px-3 py-2">
+        <div className="ml-5 border-l border-zinc-800 px-2 py-1">
           {tool.input && (
-            <pre className="mb-2 overflow-auto whitespace-pre-wrap text-zinc-400">
+            <pre className="mb-1 overflow-auto whitespace-pre-wrap text-[11px] leading-4 text-zinc-500">
               {JSON.stringify(tool.input, null, 2)}
             </pre>
           )}
           {tool.output && (
-            <pre className="overflow-auto whitespace-pre-wrap text-zinc-500">
+            <pre className="overflow-auto whitespace-pre-wrap text-[11px] leading-4 text-zinc-500">
               {tool.output}
             </pre>
           )}
@@ -300,11 +304,8 @@ function MessageView({
   if (msg.type === "user") {
     const files = msg.files ?? [];
     return (
-      <div className="my-3 flex justify-end">
-        <div className="max-w-[85%] rounded-lg bg-cyan-950/60 px-3 py-2">
-          <div className="mb-0.5 text-[10px] uppercase tracking-wide text-cyan-500/80">
-            You
-          </div>
+      <div className="my-2 flex justify-end">
+        <div className="max-w-[85%] rounded-lg bg-cyan-950/60 px-3 py-1.5">
           {msg.text && (
             <p className="whitespace-pre-wrap text-sm text-cyan-50">{msg.text}</p>
           )}
@@ -339,10 +340,7 @@ function MessageView({
   }
   if (msg.type === "assistant") {
     return (
-      <div className="my-3">
-        <div className="mb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">
-          OpenCode{msg.agent ? ` · ${msg.agent}` : ""}
-        </div>
+      <div className="my-2">
         {(msg.content ?? []).map((part, i) => (
           <AssistantPartView key={i} part={part} />
         ))}
@@ -622,29 +620,17 @@ export function ChatPane() {
         ))}
         <LiveToolList tools={liveTools} />
         {showThinking && (
-          <div className="my-3 flex items-end gap-3">
-            <div className="min-w-0">
-              <div className="mb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">
-                OpenCode
-              </div>
-              <div className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3">
-                <span className="flex items-end gap-1">
-                  <span className="think-dot" />
-                  <span className="think-dot" />
-                  <span className="think-dot" />
-                </span>
-                <span className="text-sm text-zinc-400">
-                  {activity ?? "Working…"}
-                </span>
-              </div>
-            </div>
+          <div className="my-2 flex items-center gap-3 text-sm text-zinc-400">
+            <span className="flex items-end gap-1">
+              <span className="think-dot" />
+              <span className="think-dot" />
+              <span className="think-dot" />
+            </span>
+            <span>{activity ?? "Working…"}</span>
           </div>
         )}
         {streaming && (
-          <div className="my-3">
-            <div className="mb-0.5 text-[10px] uppercase tracking-wide text-zinc-600">
-              OpenCode
-            </div>
+          <div className="my-2">
             <p className="whitespace-pre-wrap text-sm leading-6 text-zinc-200">
               {streaming.text}
               <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-cyan-500 align-middle" />

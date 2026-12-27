@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { AttachSpec } from "../lib/tauri";
+import { describeTool } from "../lib/toolDesc";
 import {
   oc,
   onOcEvent,
@@ -83,10 +84,10 @@ async function loadMessages(sessionId: string): Promise<ChatMessage[]> {
   return resp?.data ?? [];
 }
 
-/** "shell" → "Running shell" (activity label for the working pill). */
-function toolActivity(name: string): string {
-  const n = (name || "tool").trim();
-  return `Running ${n.charAt(0).toUpperCase()}${n.slice(1)}`;
+/** "bash" + {command} → "Running command: cargo test" (working pill). */
+function toolActivity(name: string, input?: Record<string, unknown>): string {
+  const d = describeTool(name, input);
+  return d.detail ? `${d.label}: ${d.detail}` : d.label;
 }
 
 /** Tokens accumulated over the current run (reset at execution start). */
@@ -488,6 +489,11 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
             : t,
         ),
         toolInputs: input ? { ...s.toolInputs, [id]: input } : s.toolInputs,
+        // Input is known now — show the concrete activity ("Running
+        // command: cargo test" instead of just "Running command").
+        activity: input
+          ? toolActivity(String(d.name ?? "tool"), input)
+          : s.activity,
       }));
       break;
     }

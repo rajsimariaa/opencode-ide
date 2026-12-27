@@ -1,5 +1,7 @@
 pub mod commands;
 pub mod state;
+#[cfg(windows)]
+mod window_guard;
 
 use std::sync::Arc;
 
@@ -19,6 +21,10 @@ pub fn run() {
     let (pty_tx, pty_rx) = std::sync::mpsc::sync_channel(pty_mux::EVENT_CHANNEL_CAPACITY);
     let pty = Arc::new(pty_mux::PtyManager::new(pty_tx));
     let state = state::AppState::new(pty);
+
+    // Never let a descendant's console pop up over the IDE (see module docs).
+    #[cfg(windows)]
+    window_guard::spawn_window_guard();
 
     tauri::Builder::default()
         .manage(state)
