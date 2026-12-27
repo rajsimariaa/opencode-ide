@@ -13,6 +13,8 @@
 //! - `Drop` for [`PtyManager`] kills every remaining child.
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -541,12 +543,14 @@ fn terminate_tree(killer: &Mutex<Box<dyn ChildKiller + Send + Sync>>, pid: Optio
     }
     #[cfg(windows)]
     if let Some(pid) = pid {
-        // /T = kill child processes too, /F = force.
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
+        // /T = kill child processes too, /F = force. CREATE_NO_WINDOW keeps
+        // the cleanup helper from flashing a console window over the IDE.
+        let mut kill = std::process::Command::new("taskkill");
+        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+            .stderr(std::process::Stdio::null());
+        kill.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        let _ = kill.status();
     }
     let _ = killer.lock().unwrap().kill();
 }

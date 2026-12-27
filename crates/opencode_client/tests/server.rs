@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use opencode_client::binary;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 /// True when a runnable `opencode` is actually present.
 ///
@@ -15,14 +17,15 @@ fn opencode_available() -> bool {
     let Ok(resolved) = binary::resolve() else {
         return false;
     };
-    std::process::Command::new(&resolved.program)
-        .args(&resolved.prefix_args)
+    let mut cmd = std::process::Command::new(&resolved.program);
+    cmd.args(&resolved.prefix_args)
         .arg("--version")
         .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .stderr(std::process::Stdio::null());
+    // Don't flash console windows while probing during `cargo test`.
+    #[cfg(windows)]
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
 /// Spawn -> ready -> list/create session -> clean shutdown, asserting the

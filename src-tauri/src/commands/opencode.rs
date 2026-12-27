@@ -4,6 +4,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 
 use tauri::Emitter;
 
@@ -477,9 +479,14 @@ pub fn open_url(url: String) -> Result<(), String> {
         return Err(format!("refusing to open non-http URL: {url}"));
     }
     #[cfg(windows)]
-    let status = std::process::Command::new("cmd")
-        .args(["/C", "start", "", &url])
-        .spawn();
+    let status = {
+        let mut cmd = std::process::Command::new("cmd");
+        cmd.args(["/C", "start", "", &url]);
+        // The IDE must not flash a console window; `start` still launches the
+        // browser normally (GUI apps are unaffected by the flag).
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        cmd.spawn()
+    };
     #[cfg(target_os = "macos")]
     let status = std::process::Command::new("open").arg(&url).spawn();
     #[cfg(all(unix, not(target_os = "macos")))]

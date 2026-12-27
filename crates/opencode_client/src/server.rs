@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::{Child, Command};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use tokio::sync::mpsc;
 
 use crate::api::ApiClient;
@@ -67,6 +69,14 @@ impl OpenCodeServer {
         // Own process group (Unix) so we can signal the whole tree later.
         #[cfg(unix)]
         cmd.process_group(0);
+
+        // Windows: the IDE is a GUI app with no console to inherit, and
+        // `opencode serve` resolves through `cmd.exe` (the npm shim). Without
+        // CREATE_NO_WINDOW every spawn flashes a visible terminal window —
+        // closing that window kills the server. Stdout/stderr are piped, so
+        // the flag does not affect our log capture.
+        #[cfg(windows)]
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
 
         let mut child = cmd.spawn().map_err(ClientError::Spawn)?;
         let pid = child.id().ok_or_else(|| {
@@ -265,12 +275,13 @@ impl Drop for OpenCodeServer {
 async fn kill_tree(pid: u32) {
     #[cfg(windows)]
     {
-        let _ = tokio::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
+        // CREATE_NO_WINDOW: never flash a console for the cleanup helper.
+        let mut kill = tokio::process::Command::new("taskkill");
+        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .await;
+            .stderr(std::process::Stdio::null());
+        kill.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        let _ = kill.status().await;
     }
     #[cfg(unix)]
     {
@@ -283,11 +294,12 @@ async fn kill_tree(pid: u32) {
 fn kill_tree_blocking(pid: u32) {
     #[cfg(windows)]
     {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/PID", &pid.to_string(), "/T", "/F"])
+        let mut kill = std::process::Command::new("taskkill");
+        kill.args(["/PID", &pid.to_string(), "/T", "/F"])
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status();
+            .stderr(std::process::Stdio::null());
+        kill.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        let _ = kill.status();
     }
     #[cfg(unix)]
     {
