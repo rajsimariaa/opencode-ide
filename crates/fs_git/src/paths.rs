@@ -84,7 +84,13 @@ mod tests {
         assert!(resolve_in_root(tmp.path(), "../outside.txt").is_err());
         assert!(resolve_in_root(tmp.path(), "a/../../b").is_err());
         assert!(resolve_in_root(tmp.path(), "/etc/passwd").is_err());
+        // A Windows drive path is only "absolute" on Windows; on Unix it is
+        // a single relative filename (backslashes aren't separators) and
+        // must simply stay inside the root.
+        #[cfg(windows)]
         assert!(resolve_in_root(tmp.path(), "C:\\Windows\\system32").is_err());
+        #[cfg(unix)]
+        assert!(resolve_in_root(tmp.path(), "C:\\Windows\\system32").is_ok());
     }
 
     #[cfg(unix)]
