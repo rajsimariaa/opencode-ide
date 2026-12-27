@@ -1,10 +1,51 @@
 # OpenCode IDE
 
+[![CI](https://github.com/rajsimariaa/opencode-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/rajsimariaa/opencode-ide/actions/workflows/ci.yml)
+[![Release](https://github.com/rajsimariaa/opencode-ide/actions/workflows/release.yml/badge.svg)](https://github.com/rajsimariaa/opencode-ide/actions/workflows/release.yml)
+
 A desktop IDE that replaces the raw terminal OpenCode experience with a fast,
 clean 3-pane UI: chat with OpenCode, browse files, review diffs, approve/reject
 edits — and run a real interactive terminal side-by-side.
 
 Built with **Tauri v2 (Rust)** + **React/TypeScript/Tailwind/Vite**.
+
+## Download
+
+Grab the latest installer from the
+**[Releases page](https://github.com/rajsimariaa/opencode-ide/releases)**:
+
+| Platform | Artifact |
+|---|---|
+| Windows | `OpenCode-IDE_*_x64-setup.exe` (NSIS installer), `.msi` |
+| Linux | `.AppImage`, `.deb` |
+| macOS | `.dmg` |
+
+> **Windows SmartScreen:** the build is unsigned, so SmartScreen may warn on
+> first run — click "More info" → "Run anyway".
+
+You need the [`opencode`](https://opencode.ai) CLI installed (`npm i -g
+opencode-ai` or your package manager of choice); the IDE spawns
+`opencode serve` itself.
+
+## Features
+
+- **Chat & agent stream** — streaming responses, tool-call logs, and
+  human-in-the-loop **Accept / Always-allow / Reject** cards with a live diff
+  preview of proposed edits.
+- **Model picker** — choose any model opencode knows (searchable,
+  provider-grouped), like the opencode TUI's `/models`.
+- **API keys & sign-in** — Settings (⚙) lets you enter provider API keys and
+  do OAuth sign-ins (including OpenCode Go/Console); credentials are stored
+  by the local opencode server, so your CLI shares them.
+- **Sessions** — create, switch, and **delete** sessions; opening a folder
+  with no existing session auto-creates one when you send your first message.
+- **File explorer** — gitignore-aware tree with live `notify` updates and
+  git status badges.
+- **Editor & diffs** — CodeMirror 6 viewer plus side-by-side/inline unified
+  diff rendering (staged & unstaged).
+- **Integrated terminal** — multi-tab `xterm.js` ⇄ `portable-pty` with
+  backpressure, debounced resize, scrollback caps, and clean process-tree
+  teardown on exit.
 
 ## Layout
 
@@ -63,7 +104,18 @@ Built with **Tauri v2 (Rust)** + **React/TypeScript/Tailwind/Vite**.
 npm install          # frontend deps
 npm run tauri dev    # start the app (Vite + cargo)
 npm run build        # typecheck + production bundle
-cargo test --workspace   # all Rust tests (30+)
+cargo test --workspace   # all Rust tests (35+)
+node scripts/scan-secrets.mjs  # pre-commit secret scan
+```
+
+### Releasing
+
+Push a tag — CI builds installers for Windows/Linux/macOS and attaches them
+to a GitHub Release:
+
+```bash
+git tag v0.1.0
+git push origin v0.1.0
 ```
 
 Useful env vars:

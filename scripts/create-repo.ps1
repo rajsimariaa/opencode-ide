@@ -1,0 +1,1 @@
+gh repo create opencode-ide --public --source=. --remote=origin --push --description "Desktop IDE for OpenCode: chat with the agent, browse files, review diffs, and run an integrated terminal - built with Tauri + React"

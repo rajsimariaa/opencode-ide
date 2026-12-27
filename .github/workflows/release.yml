@@ -1,0 +1,102 @@
+# Builds desktop installers on every v* tag and attaches them to a GitHub
+# Release: Windows .exe (NSIS installer + portable), Linux AppImage/deb,
+# macOS .dmg.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            build_args: ""
+          - platform: ubuntu-latest
+            build_args: ""
+          - platform: macos-latest
+            build_args: ""
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Install Linux webview dependencies
+        if: matrix.platform == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+
+      - name: Frontend install
+        run: npm ci
+
+      - name: Build installers
+        run: npx tauri build ${{ matrix.build_args }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          # Windows: NSIS installer (.exe) + portable exe from the bundle dir
+          cp src-tauri/target/release/bundle/nsis/*.exe dist/ 2>/dev/null || true
+          cp src-tauri/target/release/bundle/msi/*.msi dist/ 2>/dev/null || true
+          # Linux
+          cp src-tauri/target/release/bundle/appimage/*.AppImage dist/ 2>/dev/null || true
+          cp src-tauri/target/release/bundle/deb/*.deb dist/ 2>/dev/null || true
+          # macOS
+          cp src-tauri/target/release/bundle/dmg/*.dmg dist/ 2>/dev/null || true
+          cp src-tauri/target/release/bundle/macos/*.app.tar.gz dist/ 2>/dev/null || true
+          ls -la dist/
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.platform }}
+          path: dist/
+          if-no-files-found: error
+
+  # Single, race-free release job: downloads every platform's artifacts and
+  # creates/updates one GitHub Release with all installers attached.
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: all-dist
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: all-dist/*
+          fail_on_unmatched_files: true
