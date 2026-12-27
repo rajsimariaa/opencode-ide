@@ -122,13 +122,21 @@ node scripts/scan-secrets.mjs  # pre-commit secret scan
 
 ### Releasing
 
-Push a tag — CI builds installers for Windows/Linux/macOS and attaches them
-to a GitHub Release:
+**Every user-facing update ships as a GitHub Release.** One command:
 
-```bash
-git tag v0.1.0
-git push origin v0.1.0
+```powershell
+powershell -File scripts/release.ps1 -Version 0.1.3 -Message "what changed"
 ```
+
+It bumps the version in `tauri.conf.json` / `package.json` / `Cargo.toml`
+(refreshing `Cargo.lock`), commits, tags `vX.Y.Z`, and pushes — CI then builds
+the Windows/Linux/macOS installers and publishes them to the Releases page
+automatically (~7 minutes later). The script refuses to run from a dirty tree
+or over an existing tag; add `-DryRun` to preview, `-NoPush` to stop before
+pushing.
+
+Manual equivalent: bump the three version fields, then
+`git tag -a vX.Y.Z -m "…" && git push origin master vX.Y.Z`.
 
 Useful env vars:
 
