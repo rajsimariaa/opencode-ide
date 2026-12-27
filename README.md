@@ -20,6 +20,12 @@ Grab the latest installer from the
 | Linux | `.AppImage`, `.deb` |
 | macOS | `.dmg` |
 
+**Which Windows installer?** Prefer the **`_x64-setup.exe`** — it's a
+per-user install (no admin prompt, no system-wide changes). The `.msi` installs
+for **all users** under `Program Files`, needs elevation, and Windows may spend
+a minute scanning an unsigned binary before the status bar moves — it is still
+installing; let it finish and verify under Settings → Apps.
+
 > **Windows SmartScreen:** the build is unsigned, so SmartScreen may warn on
 > first run — click "More info" → "Run anyway".
 
