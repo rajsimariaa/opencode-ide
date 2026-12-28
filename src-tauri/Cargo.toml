@@ -1,6 +1,6 @@
 [package]
 name = "opencode-ide"
-version = "0.1.6"
+version = "0.1.7"
 description = "Desktop IDE for OpenCode: chat, file tree, diffs, and an integrated terminal"
 edition = "2024"
 
