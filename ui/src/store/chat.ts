@@ -77,6 +77,12 @@ interface ChatState {
   refreshStatus: () => Promise<void>;
   refreshSessions: () => Promise<void>;
   selectSession: (id: string) => Promise<void>;
+  /**
+   * Put the personal (non-team) session in front — the unbound Chat
+   * section uses this so it never sits on a specialist's conversation. No
+   * personal session yet → empty composer; the first message creates one.
+   */
+  focusPersonalSession: () => Promise<void>;
   newSession: () => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
   sendPrompt: (text: string, files?: AttachSpec[]) => Promise<void>;
@@ -90,7 +96,14 @@ interface ChatState {
 
 async function loadMessages(sessionId: string): Promise<ChatMessage[]> {
   const resp = await oc.messages(sessionId);
-  return resp?.data ?? [];
+  const msgs = resp?.data ?? [];
+  // opencode answers newest-first. The transcript renders top → bottom, so
+  // it has to be put back in chronological order — otherwise the reply of
+  // the run you just watched ends up at the top of a scrolled-to-bottom
+  // list and all you see at the end is the stats bar.
+  return [...msgs].sort(
+    (a, b) => (a.time?.created ?? 0) - (b.time?.created ?? 0),
+  );
 }
 
 /** "bash" + {command} → "Running command: cargo test" (working pill). */
@@ -139,6 +152,25 @@ function buildRunResult(
   };
 }
 
+/** A run whose `time.busy` stamp is older than this is treated as stale
+ * (the server was killed mid-run and never cleared the flag). */
+const STALE_BUSY_MS = 15 * 60 * 1000;
+
+/**
+ * Does the session record say a run is in progress? Used when a chat
+ * section binds to a session so its composer reflects reality: a section
+ * opened on a running agent shows Stop/Working, an idle one never inherits
+ * the previous section's run state.
+ */
+export function isSessionRunning(s: OcSession | undefined): boolean {
+  const busy = s?.time?.busy;
+  if (!busy) return false;
+  const idle = s?.time?.idle;
+  if (idle && idle >= busy) return false;
+  const last = Math.max(busy, s?.time?.updated ?? 0);
+  return Date.now() - last < STALE_BUSY_MS;
+}
+
 /** Context-window limit for the active model, resolved from the catalog. */
 export function contextLimitFor(
   models: OcModel[],
@@ -150,6 +182,27 @@ export function contextLimitFor(
       x.providerID === m.providerID && (x.id === m.id || x.modelID === m.id),
   );
   return hit?.limit?.context ?? null;
+}
+
+/**
+ * Session ids owned by the agent team. The team store registers its
+ * accessor here (it already imports this module, so importing it back
+ * would be a cycle) — used to keep the personal Chat section off a
+ * specialist's conversation.
+ */
+let teamSessions: () => Set<string> = () => new Set();
+
+export function registerTeamSessions(fn: () => Set<string>): void {
+  teamSessions = fn;
+}
+
+/** Newest session the team doesn't own, or null. */
+function personalSession(sessions: OcSession[]): OcSession | null {
+  const team = teamSessions();
+  const own = sessions
+    .filter((s) => !team.has(s.id))
+    .sort((a, b) => (b.time?.created ?? 0) - (a.time?.created ?? 0));
+  return own[0] ?? null;
 }
 
 export const useChat = create<ChatState>((set, get) => ({
@@ -228,6 +281,7 @@ export const useChat = create<ChatState>((set, get) => ({
   },
 
   selectSession: async (id) => {
+    const prev = get().activeSessionId;
     set({
       activeSessionId: id,
       messages: [],
@@ -238,6 +292,10 @@ export const useChat = create<ChatState>((set, get) => ({
       workingSince: null,
       activity: null,
       runResult: null,
+      // Run state belongs to the section's session: re-selecting the same
+      // one keeps it (a run may still be going), switching sections clears
+      // it until the session record says otherwise below.
+      busy: prev === id ? get().busy : false,
       // Per-session usage: context fills in on the next step; totals come
       // from the sessions list in the Usage panel.
       contextTokens: null,
@@ -250,7 +308,10 @@ export const useChat = create<ChatState>((set, get) => ({
     } catch (e) {
       set({ error: String(e) });
     }
-    // Populate the model picker from the session's stored model.
+    // Populate the model picker from the session's stored model, and re-seed
+    // run state: switching to a section whose agent is mid-run must show it
+    // as working (not a stale idle composer), and an idle section must not
+    // inherit the previous section's Stop button.
     try {
       const sessions = await oc.sessions();
       const s = sessions.find((x) => x.id === id);
@@ -258,8 +319,48 @@ export const useChat = create<ChatState>((set, get) => ({
       if (m?.id && m?.providerID) {
         set({ currentModel: { providerID: m.providerID, id: m.id } });
       }
+      const running = isSessionRunning(s);
+      set({
+        busy: running,
+        workingSince: running ? (s?.time?.busy ?? Date.now()) : null,
+        activity: running ? "Working…" : null,
+      });
     } catch {
       /* non-fatal */
+    }
+  },
+
+  focusPersonalSession: async () => {
+    const cur = get().activeSessionId;
+    if (cur && !teamSessions().has(cur)) return; // already ours
+    let list: OcSession[] = [];
+    try {
+      list = await oc.sessions();
+    } catch {
+      return; // server not up — leave the current view alone
+    }
+    const next = personalSession(list)?.id ?? null;
+    if (next === cur) return;
+    if (next) {
+      await get().selectSession(next);
+      return;
+    }
+    // No personal session in this project yet: show an empty composer —
+    // the first message creates the session and the section binds to it.
+    if (cur || get().messages.length) {
+      set({
+        activeSessionId: null,
+        messages: [],
+        streaming: null,
+        liveTools: [],
+        permissions: [],
+        currentModel: null,
+        busy: false,
+        workingSince: null,
+        activity: null,
+        runResult: null,
+        contextTokens: null,
+      });
     }
   },
 
@@ -442,6 +543,46 @@ type SetFn = (
 ) => void;
 type GetFn = () => ChatState;
 
+/**
+ * Fold a finished text block into the transcript as it happens.
+ *
+ * The end-of-run history reload is authoritative, but it can be slow or
+ * fail — and `session.text.ended` is what clears the streaming bubble, so
+ * without this the reply would blink out and leave only the stats bar.
+ * The reload replaces these optimistic entries with the real history.
+ */
+function foldAssistantText(
+  s: ChatState,
+  d: Record<string, unknown>,
+): Partial<ChatState> {
+  const text = typeof d.text === "string" ? d.text : "";
+  if (!text.trim()) return {};
+
+  const id =
+    String(d.assistantMessageID ?? "") || `local-assistant-${Date.now()}`;
+  const messages = [...s.messages];
+  const at = messages.findIndex((m) => m.id === id);
+
+  if (at >= 0) {
+    const msg = messages[at];
+    const content = [...(msg.content ?? [])];
+    // Same block delivered twice (retry/reconnect) → don't duplicate it.
+    if (content.some((p) => p.type === "text" && p.text === text)) {
+      return { streaming: null };
+    }
+    content.push({ type: "text", text });
+    messages[at] = { ...msg, content };
+  } else {
+    messages.push({
+      id,
+      type: "assistant",
+      time: { created: Date.now() },
+      content: [{ type: "text", text }],
+    });
+  }
+  return { messages, streaming: null };
+}
+
 /** Reduce one server-sent event into chat state. */
 async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
   const d = (e.data ?? {}) as Record<string, unknown>;
@@ -484,8 +625,10 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
       break;
     }
     case "session.text.ended": {
-      // Final text is authoritative; fold into history on execution end.
-      set({ streaming: null });
+      // The streaming bubble is cleared here, so the finished block has to
+      // land in the transcript right away — otherwise the reply disappears
+      // until (or unless) the end-of-run history reload brings it back.
+      set((s) => foldAssistantText(s, d));
       break;
     }
     case "session.reasoning.started":
@@ -574,6 +717,13 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
       break;
     }
 
+    case "session.step.started": {
+      // A step means the bound session is definitely running — re-assert it
+      // in case a section switch re-seeded `busy` from a stale session list.
+      if (!get().busy) set({ busy: true });
+      break;
+    }
+
     case "session.step.ended": {
       // Per-step token counters → run total (displayed when the run ends).
       runTokens += stepTokens(d.tokens);
@@ -637,9 +787,14 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
       const sid = get().activeSessionId;
       if (sid) {
         try {
-          set({ messages: await loadMessages(sid) });
-        } catch {
-          /* keep optimistic view */
+          const fresh = await loadMessages(sid);
+          // Never let an empty/failed response wipe the transcript the user
+          // is reading — the folded reply from `session.text.ended` stays.
+          if (fresh.length > 0 || get().messages.length === 0) {
+            set({ messages: fresh });
+          }
+        } catch (e) {
+          console.warn("chat: history reload failed, keeping shown messages", e);
         }
       }
       break;

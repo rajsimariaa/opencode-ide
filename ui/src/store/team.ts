@@ -11,10 +11,10 @@
 import { create } from "zustand";
 import { onOcEvent, oc, type OcAgent, type OcEvent } from "../lib/opencode";
 import { fs } from "../lib/tauri";
-import { agentFilePath, TEAM_ROLES, type TeamRole } from "../lib/team";
+import { agentFilePath, agentTabId, TEAM_ROLES, type TeamRole } from "../lib/team";
 import { describeTool } from "../lib/toolDesc";
 import { useUi } from "../store";
-import { useChat } from "./chat";
+import { registerTeamSessions, useChat } from "./chat";
 
 export type TeamStatus = "idle" | "running" | "done" | "error";
 
@@ -86,14 +86,21 @@ async function lastSummary(sessionId: string): Promise<string | null> {
   try {
     const resp = await oc.messages(sessionId);
     const msgs = resp?.data ?? [];
-    for (let i = msgs.length - 1; i >= 0; i--) {
-      const m = msgs[i];
+    // The API answers newest-first, but don't depend on the order: take the
+    // assistant reply with the latest timestamp.
+    let best: { text: string; at: number } | null = null;
+    for (const m of msgs) {
       if (m.type !== "assistant") continue;
-      const parts = [...(m.content ?? [])].reverse();
-      for (const p of parts) {
-        if (p.type === "text" && p.text?.trim()) return summarize(p.text);
+      const at = m.time?.created ?? 0;
+      if (best && best.at >= at) continue;
+      for (const p of [...(m.content ?? [])].reverse()) {
+        if (p.type === "text" && p.text?.trim()) {
+          best = { text: p.text, at };
+          break;
+        }
       }
     }
+    return best ? summarize(best.text) : null;
   } catch {
     /* history unavailable — panel just shows no summary */
   }
@@ -199,6 +206,21 @@ export const useTeam = create<TeamState>((set, get) => ({
 
       // Make the new sessions visible in the chat session picker.
       void useChat.getState().refreshSessions();
+
+      // One chat section per role, each bound to that role's session: four
+      // separate conversations, one responsibility each. Re-opening the
+      // project re-binds them; `false` keeps the current tab in front.
+      for (const role of TEAM_ROLES) {
+        useUi.getState().openCenterTab(
+          {
+            id: agentTabId(role.id),
+            kind: "chat",
+            title: `${role.emoji} ${role.label}`,
+            sessionId: sessions[role.id],
+          },
+          false,
+        );
+      }
 
       // 4. First time in this project: fire the parallel kickoff.
       if (!kickoffDone) {
@@ -326,3 +348,17 @@ export const useTeam = create<TeamState>((set, get) => ({
     }
   },
 }));
+
+// Let the chat store tell team sessions apart from the user's own — the
+// personal Chat section must never land on a specialist's conversation.
+// Registered here (not imported back) because this module already
+// imports the chat store.
+registerTeamSessions(
+  () =>
+    new Set(
+      useTeam
+        .getState()
+        .members.map((m) => m.sessionId)
+        .filter((id): id is string => !!id),
+    ),
+);

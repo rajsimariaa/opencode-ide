@@ -19,6 +19,12 @@ export interface CenterTab {
   path?: string;
   /** For diff tabs: diff against the index (staged) vs worktree. */
   staged?: boolean;
+  /**
+   * Chat tabs: the session this section is bound to (`null`/undefined =
+   * follow whatever session is active). Team agent tabs are bound to their
+   * role's session so each section keeps its own conversation.
+   */
+  sessionId?: string | null;
 }
 
 // ---------- persisted layout & appearance ----------
@@ -122,9 +128,11 @@ interface UiState {
   markAlive: (id: string) => void;
   setActiveTab: (id: string) => void;
 
-  openCenterTab: (tab: CenterTab) => void;
+  openCenterTab: (tab: CenterTab, activate?: boolean) => void;
   closeCenterTab: (id: string) => void;
   setActiveCenterTab: (id: string) => void;
+  /** Rebind a chat tab to a different session (or null to unbind). */
+  setTabSession: (id: string, sessionId: string | null) => void;
 
   setFileTree: (tree: FileNode[]) => void;
   setGitStatus: (status: import("./lib/tauri").GitStatusEntry[]) => void;
@@ -158,7 +166,17 @@ export const useUi = create<UiState>((set) => ({
   gitStatus: [],
   expandedDirs: new Set<string>(),
 
-  setWorkspaceRoot: (root) => set({ workspaceRoot: root }),
+  setWorkspaceRoot: (root) =>
+    set((s) => ({
+      workspaceRoot: root,
+      // Session ids are per-workspace: drop stale bindings so a chat tab
+      // never tries to select a session from the previous project.
+      centerTabs: root
+        ? s.centerTabs
+        : s.centerTabs.map((t) =>
+            t.kind === "chat" && t.sessionId ? { ...t, sessionId: null } : t,
+          ),
+    })),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   toggleTerminal: () => set((s) => ({ terminalOpen: !s.terminalOpen })),
   setSidebarW: (w) => {
@@ -217,17 +235,33 @@ export const useUi = create<UiState>((set) => ({
     })),
   setActiveTab: (id) => set({ activeTabId: id }),
 
-  openCenterTab: (tab) =>
+  openCenterTab: (tab, activate = true) =>
     set((s) => {
-      const existing = s.centerTabs.find(
-        (t) => t.kind === tab.kind && t.path === tab.path && t.staged === tab.staged,
+      // Chat tabs are unique by id (one section per id); other kinds match
+      // on their content (file path / diff target) so re-opening focuses
+      // the existing tab instead of duplicating it.
+      const i = s.centerTabs.findIndex((t) =>
+        tab.kind === "chat"
+          ? t.id === tab.id
+          : t.kind === tab.kind && t.path === tab.path && t.staged === tab.staged,
       );
-      if (existing) {
-        return { activeCenterTabId: existing.id };
+      if (i >= 0) {
+        const tabs = [...s.centerTabs];
+        const prev = tabs[i];
+        tabs[i] = {
+          ...prev,
+          ...tab,
+          // Re-opening without a session keeps the existing binding.
+          sessionId: tab.sessionId ?? prev.sessionId ?? null,
+        };
+        return {
+          centerTabs: tabs,
+          activeCenterTabId: activate ? tabs[i].id : s.activeCenterTabId,
+        };
       }
       return {
         centerTabs: [...s.centerTabs, tab],
-        activeCenterTabId: tab.id,
+        activeCenterTabId: activate ? tab.id : s.activeCenterTabId,
       };
     }),
   closeCenterTab: (id) =>
@@ -241,6 +275,12 @@ export const useUi = create<UiState>((set) => ({
       return { centerTabs, activeCenterTabId };
     }),
   setActiveCenterTab: (id) => set({ activeCenterTabId: id }),
+  setTabSession: (id, sessionId) =>
+    set((s) => ({
+      centerTabs: s.centerTabs.map((t) =>
+        t.id === id ? { ...t, sessionId } : t,
+      ),
+    })),
 
   setFileTree: (fileTree) => set({ fileTree }),
   setGitStatus: (gitStatus) => set({ gitStatus }),

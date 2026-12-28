@@ -81,8 +81,14 @@ opencode-ai` or your package manager of choice); the IDE spawns
   opens, and the first open fires all four survey briefs *in parallel*
   (once per project — re-opens re-attach free). They interconnect via
   `.opencode/team/<role>.md` handoff files, and the Architect can
-  dispatch any specialist natively as a background subagent. The
-  **Team** tab shows live status, latest summaries, and per-role
+  dispatch any specialist natively as a background subagent. Every
+  specialist also gets its **own chat section** in the tab bar — a tab
+  bound to that role's session with a responsibility header — so the four
+  conversations (and yours) stay separate, each showing its full
+  transcript in order with the reply right above the run stats. The
+  **Team** tab shows live status, an expandable **full report** per
+  member (the agent's complete latest reply plus its
+  `.opencode/team/<role>.md`, openable in the editor), and per-role
   chat / re-run controls — and the composer accepts **`/agent task`**
   mentions (`/design fix the settings page`, `/qa run the tests`,
   `/arch plan the refactor`; aliases: arch/lead, ui/frontend,

@@ -8,8 +8,10 @@ import {
   isMentionTyping,
   matchTeamRoles,
   parseTeamMention,
+  roleForTabId,
+  TEAM_ROLES,
 } from "../lib/team";
-import { useUi } from "../store";
+import { useUi, type CenterTab } from "../store";
 import { contextLimitFor, useChat, type LiveTool } from "../store/chat";
 import { useTeam } from "../store/team";
 import { DiffView } from "./DiffView";
@@ -375,7 +377,15 @@ function LiveToolList({ tools }: { tools: LiveTool[] }) {
 
 // ---------- main pane ----------
 
-export function ChatPane() {
+/** Live status pill for a team section (mirrors the Team panel badges). */
+const ROLE_STATUS: Record<string, { label: string; cls: string }> = {
+  idle: { label: "idle", cls: "bg-zinc-800 text-zinc-400" },
+  running: { label: "working", cls: "bg-amber-950 text-amber-300" },
+  done: { label: "done", cls: "bg-green-950 text-green-400" },
+  error: { label: "error", cls: "bg-red-950 text-red-400" },
+};
+
+export function ChatPane({ tab }: { tab?: CenterTab }) {
   const {
     status,
     sessions,
@@ -399,6 +409,24 @@ export function ChatPane() {
     interrupt,
     setModel,
   } = useChat();
+
+  // Which conversation this section shows (agent sections stay bound to
+  // their role's session even after switching around).
+  const bindTab = (sessionId: string | null) => {
+    if (tab) useUi.getState().setTabSession(tab.id, sessionId);
+  };
+  // True when this tab *is* a specialist's section (its own session).
+  const isAgentSection = roleForTabId(tab?.id) != null;
+  // The responsibility header follows the conversation on screen: it shows
+  // whichever team member owns the active session (so a specialist's
+  // section, or the main Chat after a `/agent` mention, is labelled right).
+  const member = useTeam(
+    (s) => s.members.find((m) => m.sessionId === activeSessionId) ?? null,
+  );
+  const role = member
+    ? (TEAM_ROLES.find((r) => r.id === member.roleId) ?? null)
+    : null;
+
   const [input, setInput] = useState("");
   // `/agent` mention popup state.
   const [mentionIdx, setMentionIdx] = useState(0);
@@ -532,11 +560,16 @@ export function ChatPane() {
       if (member.sessionId !== useChat.getState().activeSessionId) {
         await useChat.getState().selectSession(member.sessionId);
       }
+      // This section now shows the specialist's conversation.
+      bindTab(member.sessionId);
       target = mention.task;
     }
 
     setInput("");
     await sendPrompt(target, specs);
+    // The section follows the session the prompt went to (it may have been
+    // created just now, or switched by an /agent mention).
+    bindTab(useChat.getState().activeSessionId);
     // Clear only on success (sendPrompt surfaces failures in `error`).
     if (!useChat.getState().error) setAttachments([]);
   };
@@ -587,7 +620,10 @@ export function ChatPane() {
         <select
           className="max-w-72 truncate rounded border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-300 outline-none"
           value={activeSessionId ?? ""}
-          onChange={(e) => void selectSession(e.target.value)}
+          onChange={(e) => {
+            bindTab(e.target.value);
+            void selectSession(e.target.value);
+          }}
           disabled={!connected}
         >
           {sessions.length === 0 && <option value="">No session yet</option>}
@@ -599,7 +635,10 @@ export function ChatPane() {
         </select>
         <button
           className="rounded border border-zinc-800 px-2 py-1 text-xs text-zinc-400 hover:bg-zinc-800 disabled:opacity-40"
-          onClick={() => void newSession()}
+          onClick={async () => {
+            await newSession();
+            if (isAgentSection) bindTab(useChat.getState().activeSessionId);
+          }}
           disabled={!connected}
           title="Start a new session"
         >
@@ -616,7 +655,11 @@ export function ChatPane() {
                 `Delete session "${label}"?\n\nThis removes its entire chat history and cannot be undone.`,
               )
             ) {
-              void deleteSession(activeSessionId);
+              void deleteSession(activeSessionId).then(() => {
+                // Re-resolve what this section shows after the removal.
+                if (isAgentSection) bindTab(useChat.getState().activeSessionId);
+                else bindTab(null);
+              });
             }
           }}
           disabled={!connected || !activeSessionId}
@@ -667,6 +710,33 @@ export function ChatPane() {
           {status.state === "running" ? "● connected" : `○ ${status.state}`}
         </span>
       </div>
+
+      {/* Responsibility header — only on a specialist's section */}
+      {role && (
+        <div className="flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900/40 px-3 py-1.5 text-[11px]">
+          <span
+            className="text-sm leading-none"
+            style={{ color: role.color }}
+            aria-hidden
+          >
+            {role.emoji}
+          </span>
+          <span className="font-medium text-zinc-100">{role.label}</span>
+          <span className="truncate text-zinc-500">
+            responsible for {role.purpose.toLowerCase()}
+          </span>
+          {member && (
+            <span
+              className={`ml-auto rounded px-1.5 py-0.5 text-[10px] ${ROLE_STATUS[member.status].cls}`}
+            >
+              {member.status === "running" && (
+                <span className="work-dot mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber-400 align-middle" />
+              )}
+              {ROLE_STATUS[member.status].label}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Indeterminate progress shimmer while the agent runs */}
       {busy && <div className="work-shimmer" aria-hidden />}

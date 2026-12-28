@@ -131,6 +131,18 @@ export function teamFilePath(roleId: string): string {
   return `.opencode/team/${roleId}.md`;
 }
 
+/** Center-tab id of the chat section owned by a role. */
+export function agentTabId(roleId: string): string {
+  return `agent:${roleId}`;
+}
+
+/** The role that owns a chat section tab id, or null for other tabs. */
+export function roleForTabId(tabId: string | undefined): TeamRole | null {
+  if (!tabId || !tabId.startsWith("agent:")) return null;
+  const roleId = tabId.slice("agent:".length);
+  return TEAM_ROLES.find((r) => r.id === roleId) ?? null;
+}
+
 // ---------- /agent mentions in the composer ----------
 
 /** Chat aliases → role id (`/qa`, `/frontend`, `/arch`...). */

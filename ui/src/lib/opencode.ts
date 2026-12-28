@@ -19,6 +19,18 @@ export interface TokenTotals {
   cache?: { read?: number; write?: number };
 }
 
+/**
+ * Run bookkeeping on the session record: `busy` is stamped when a run
+ * starts, `idle` when it ends. A server killed mid-run never clears it,
+ * so a run also has to look recent to count as live.
+ */
+export interface OcSessionTime {
+  created?: number;
+  updated?: number;
+  busy?: number;
+  idle?: number;
+}
+
 export interface OcSession {
   id: string;
   title?: string | null;
@@ -28,6 +40,7 @@ export interface OcSession {
   cost?: number | null;
   /** Lifetime token totals of the session. */
   tokens?: TokenTotals | null;
+  time?: OcSessionTime | null;
 }
 
 /** An agent known to the server (built-in or `.opencode/agents/*.md`). */

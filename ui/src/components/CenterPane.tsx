@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { git } from "../lib/tauri";
 import type { FileDiff } from "../lib/tauri";
 import { useUi, type CenterTab } from "../store";
+import { useChat } from "../store/chat";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
 import { ChatPane } from "./ChatPane";
@@ -34,7 +35,7 @@ function DiffTab({ tab }: { tab: CenterTab }) {
 function TabContent({ tab }: { tab: CenterTab }) {
   switch (tab.kind) {
     case "chat":
-      return <ChatPane />;
+      return <ChatPane tab={tab} />;
     case "file":
       return tab.path ? <CodeEditor path={tab.path} /> : null;
     case "diff":
@@ -49,6 +50,26 @@ export function CenterPane() {
   const { centerTabs, activeCenterTabId, setActiveCenterTab, closeCenterTab } =
     useUi();
   const active = centerTabs.find((t) => t.id === activeCenterTabId) ?? centerTabs[0];
+  const sessions = useChat((s) => s.sessions);
+  const activeSessionId = useChat((s) => s.activeSessionId);
+  const selectSession = useChat((s) => s.selectSession);
+  const focusPersonalSession = useChat((s) => s.focusPersonalSession);
+
+  // Each chat section owns a conversation: showing a section bound to a
+  // session selects it (history, composer and run state follow), while the
+  // unbound personal Chat section stays on the user's own session instead
+  // of inheriting whichever specialist was on screen.
+  useEffect(() => {
+    if (!active || active.kind !== "chat") return;
+    const sid = active.sessionId;
+    if (sid) {
+      if (sid === activeSessionId) return;
+      if (!sessions.some((s) => s.id === sid)) return; // stale binding
+      void selectSession(sid);
+    } else {
+      void focusPersonalSession();
+    }
+  }, [active, activeSessionId, sessions, selectSession, focusPersonalSession]);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
@@ -81,7 +102,8 @@ export function CenterPane() {
         ))}
       </div>
       <div className="min-h-0 flex-1">
-        <TabContent tab={active} />
+        {/* key: each section keeps its own composer/attachments state */}
+        <TabContent key={active.id} tab={active} />
       </div>
     </div>
   );
