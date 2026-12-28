@@ -4,8 +4,14 @@ import { toFileDiff } from "../lib/diff";
 import type { ChatMessage } from "../lib/opencode";
 import { formatTokens } from "../lib/format";
 import { describeTool } from "../lib/toolDesc";
+import {
+  isMentionTyping,
+  matchTeamRoles,
+  parseTeamMention,
+} from "../lib/team";
 import { useUi } from "../store";
 import { contextLimitFor, useChat, type LiveTool } from "../store/chat";
+import { useTeam } from "../store/team";
 import { DiffView } from "./DiffView";
 import { ModelPicker } from "./ModelPicker";
 
@@ -394,6 +400,10 @@ export function ChatPane() {
     setModel,
   } = useChat();
   const [input, setInput] = useState("");
+  // `/agent` mention popup state.
+  const [mentionIdx, setMentionIdx] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<string | null>(null);
@@ -499,14 +509,54 @@ export function ChatPane() {
         ? { name: a.name, kind: "path", path: a.path }
         : { name: a.name, kind: "inline", mime: a.mime, data: a.data },
     );
+
+    // "/design task" routes the task to that team member's own session.
+    let target = text;
+    const mention = parseTeamMention(text);
+    if (mention) {
+      if (!mention.task) {
+        composerError(
+          `Add a task after /${mention.role.id} — e.g. /${mention.role.id} fix the settings page`,
+        );
+        return;
+      }
+      const member = useTeam
+        .getState()
+        .members.find((m) => m.roleId === mention.role.id);
+      if (!member?.sessionId) {
+        composerError(
+          `The ${mention.role.label} agent is not ready in this workspace yet — open the Team tab.`,
+        );
+        return;
+      }
+      if (member.sessionId !== useChat.getState().activeSessionId) {
+        await useChat.getState().selectSession(member.sessionId);
+      }
+      target = mention.task;
+    }
+
     setInput("");
-    await sendPrompt(text, specs);
+    await sendPrompt(target, specs);
     // Clear only on success (sendPrompt surfaces failures in `error`).
     if (!useChat.getState().error) setAttachments([]);
   };
 
   const connected = status.state === "running";
   const showThinking = busy && !streaming && liveTools.length === 0;
+
+  // `/agent` mention popup: visible while typing a bare `/name` token.
+  const mentionMatches =
+    !mentionDismissed && isMentionTyping(input) ? matchTeamRoles(input) : [];
+  const mentionActive = Math.min(
+    mentionIdx,
+    Math.max(0, mentionMatches.length - 1),
+  );
+  const completeMention = (roleId: string) => {
+    setInput(`/${roleId} `);
+    setMentionIdx(0);
+    setMentionDismissed(false);
+    composerRef.current?.focus();
+  };
 
   // Context-window readout: latest prompt size vs the model's limit.
   const contextLimit = contextLimitFor(models, currentModel);
@@ -702,7 +752,28 @@ export function ChatPane() {
       </div>
 
       {/* Prompt box */}
-      <div className="shrink-0 border-t border-zinc-800 p-3">
+      <div className="relative shrink-0 border-t border-zinc-800 p-3">
+        {mentionMatches.length > 0 && (
+          <div className="absolute bottom-full left-3 z-20 mb-1 w-[26rem] max-w-[calc(100%-1.5rem)] overflow-hidden rounded border border-zinc-700 bg-zinc-900 shadow-2xl">
+            <div className="border-b border-zinc-800 px-3 py-1 text-[10px] uppercase tracking-wide text-zinc-600">
+              Assign to an agent — Enter selects, then type the task
+            </div>
+            {mentionMatches.map((r, i) => (
+              <button
+                key={r.id}
+                className={`flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs ${
+                  i === mentionActive ? "bg-zinc-800" : "hover:bg-zinc-800/60"
+                }`}
+                onMouseEnter={() => setMentionIdx(i)}
+                onClick={() => completeMention(r.id)}
+              >
+                <span>{r.emoji}</span>
+                <span className="font-mono text-cyan-300">/{r.id}</span>
+                <span className="truncate text-zinc-500">{r.purpose}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {attachments.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-2">
             {attachments.map((a) => (
@@ -748,17 +819,46 @@ export function ChatPane() {
             📎
           </button>
           <textarea
+            ref={composerRef}
             className="h-20 flex-1 resize-none rounded border border-zinc-800 bg-zinc-900 p-2 text-sm text-zinc-200 outline-none focus:border-cyan-700 disabled:opacity-50"
             placeholder={
               connected
-                ? "Ask OpenCode to do something… (Enter to send, Shift+Enter for newline)"
+                ? "Ask OpenCode… (Enter to send, /design <task> to assign an agent)"
                 : "Start OpenCode by opening a workspace"
             }
             value={input}
             disabled={!connected}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setMentionIdx(0);
+              setMentionDismissed(false);
+            }}
             onPaste={onPaste}
             onKeyDown={(e) => {
+              if (mentionMatches.length > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMentionIdx((i) => (i + 1) % mentionMatches.length);
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMentionIdx(
+                    (i) => (i - 1 + mentionMatches.length) % mentionMatches.length,
+                  );
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  completeMention(mentionMatches[mentionActive].id);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setMentionDismissed(true);
+                  return;
+                }
+              }
               if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 void send();

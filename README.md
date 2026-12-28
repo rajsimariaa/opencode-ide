@@ -83,7 +83,11 @@ opencode-ai` or your package manager of choice); the IDE spawns
   `.opencode/team/<role>.md` handoff files, and the Architect can
   dispatch any specialist natively as a background subagent. The
   **Team** tab shows live status, latest summaries, and per-role
-  chat / re-run controls.
+  chat / re-run controls — and the composer accepts **`/agent task`**
+  mentions (`/design fix the settings page`, `/qa run the tests`,
+  `/arch plan the refactor`; aliases: arch/lead, ui/frontend,
+  eng/backend, qa/reviewer) which route the task straight to that
+  agent's session.
 - **No stray windows** — every child console is created hidden
   (`CREATE_NO_WINDOW`) or on a ConPTY pseudoconsole, and a window guard
   hides any console window a descendant tries to open over the IDE.

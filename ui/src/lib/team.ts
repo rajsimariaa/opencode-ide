@@ -130,3 +130,59 @@ export function agentFilePath(role: TeamRole): string {
 export function teamFilePath(roleId: string): string {
   return `.opencode/team/${roleId}.md`;
 }
+
+// ---------- /agent mentions in the composer ----------
+
+/** Chat aliases → role id (`/qa`, `/frontend`, `/arch`...). */
+const MENTION_ALIASES: Record<string, string> = {
+  architect: "architect",
+  arch: "architect",
+  lead: "architect",
+  design: "design",
+  designer: "design",
+  ui: "design",
+  frontend: "design",
+  engine: "engine",
+  eng: "engine",
+  backend: "engine",
+  review: "review",
+  reviewer: "review",
+  qa: "review",
+};
+
+export interface TeamMention {
+  role: TeamRole;
+  /** The task text after the mention (already trimmed). */
+  task: string;
+}
+
+/**
+ * Parse a leading `/agent task` mention: `"/design fix the button"` →
+ * `{ role: design, task: "fix the button" }`; null when the message does
+ * not address a team member.
+ */
+export function parseTeamMention(text: string): TeamMention | null {
+  const m = text.trim().match(/^\/([A-Za-z][\w-]*)(?:\s+([\s\S]*))?$/);
+  if (!m) return null;
+  const roleId = MENTION_ALIASES[m[1].toLowerCase()];
+  if (!roleId) return null;
+  const role = TEAM_ROLES.find((r) => r.id === roleId);
+  if (!role) return null;
+  return { role, task: (m[2] ?? "").trim() };
+}
+
+/** True while the composer text looks like an in-progress `/agent` mention. */
+export function isMentionTyping(text: string): boolean {
+  return /^\/[A-Za-z][\w-]*$/.test(text.trim());
+}
+
+/** Team roles matching a typed `/prefix` (all of them for bare `/`). */
+export function matchTeamRoles(prefix: string): TeamRole[] {
+  const p = prefix.replace(/^\//, "").toLowerCase();
+  if (!p) return TEAM_ROLES;
+  const ids = new Set<string>();
+  for (const [alias, id] of Object.entries(MENTION_ALIASES)) {
+    if (alias.startsWith(p)) ids.add(id);
+  }
+  return TEAM_ROLES.filter((r) => ids.has(r.id));
+}
