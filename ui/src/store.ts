@@ -13,7 +13,7 @@ export interface TerminalTab {
 /** Tabs in the center pane. */
 export interface CenterTab {
   id: string;
-  kind: "chat" | "file" | "diff";
+  kind: "chat" | "file" | "diff" | "team";
   title: string;
   /** For file/diff tabs. */
   path?: string;

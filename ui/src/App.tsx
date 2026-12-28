@@ -11,6 +11,7 @@ import { TerminalPanel } from "./components/TerminalPanel";
 import { FileExplorer } from "./components/FileExplorer";
 import { CenterPane } from "./components/CenterPane";
 import { SettingsDialog } from "./components/SettingsDialog";
+import { useTeam } from "./store/team";
 
 const STATUS_COLORS: Record<string, string> = {
   running: "text-green-400",
@@ -135,6 +136,13 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, []);
 
+  // Assemble the agent team when a workspace opens (first open per project
+  // also fires the four parallel kickoff surveys; re-opens re-attach free).
+  useEffect(() => {
+    if (!workspaceRoot) return;
+    void useTeam.getState().ensureTeam(workspaceRoot);
+  }, [workspaceRoot]);
+
   const openWorkspace = async () => {
     if (picking) return;
     setPicking(true);
@@ -241,6 +249,17 @@ export default function App() {
               ? "OpenCode: running"
               : `OpenCode: ${ocStatus.state}`}
           </span>
+          <button
+            className="rounded px-2 py-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            onClick={() =>
+              useUi
+                .getState()
+                .openCenterTab({ id: "team", kind: "team", title: "Team" })
+            }
+            title="Agent team"
+          >
+            👥 Team
+          </button>
           <button
             className="rounded px-2 py-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
             onClick={toggleTerminal}

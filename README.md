@@ -74,6 +74,16 @@ opencode-ai` or your package manager of choice); the IDE spawns
   (amber/red as the window fills), and **Settings → Usage** with the
   context-window bar, lifetime token/spend totals, and a per-session
   breakdown.
+- **Agent team** — opening a project assembles four specialists:
+  **Architect** (plan, delegation, integration), **Design** (UI/UX),
+  **Engine** (backend/Rust/APIs), and **Review** (tests, quality gate).
+  Agent definitions land in `.opencode/agents/`, one session per role
+  opens, and the first open fires all four survey briefs *in parallel*
+  (once per project — re-opens re-attach free). They interconnect via
+  `.opencode/team/<role>.md` handoff files, and the Architect can
+  dispatch any specialist natively as a background subagent. The
+  **Team** tab shows live status, latest summaries, and per-role
+  chat / re-run controls.
 - **No stray windows** — every child console is created hidden
   (`CREATE_NO_WINDOW`) or on a ConPTY pseudoconsole, and a window guard
   hides any console window a descendant tries to open over the IDE.

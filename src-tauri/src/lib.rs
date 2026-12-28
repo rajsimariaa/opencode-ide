@@ -52,6 +52,7 @@ pub fn run() {
             commands::opencode::opencode_status,
             commands::opencode::opencode_sessions,
             commands::opencode::opencode_session_create,
+            commands::opencode::opencode_agents,
             commands::opencode::opencode_messages,
             commands::opencode::opencode_prompt,
             commands::opencode::opencode_interrupt,

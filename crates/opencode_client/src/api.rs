@@ -172,12 +172,41 @@ impl ApiClient {
 
     /// `POST /api/session` — create a session in the workspace directory.
     pub async fn create_session(&self) -> ClientResult<SessionInfo> {
+        self.create_session_as(None, None).await
+    }
+
+    /// `POST /api/session` with an optional agent pin and title (the agent
+    /// must exist in config — `.opencode/agents/*.md` or built-ins).
+    pub async fn create_session_as(
+        &self,
+        agent: Option<&str>,
+        title: Option<&str>,
+    ) -> ClientResult<SessionInfo> {
+        let mut body = serde_json::json!({});
+        if let Some(a) = agent {
+            body["agent"] = serde_json::Value::String(a.to_string());
+        }
+        if let Some(t) = title {
+            body["title"] = serde_json::Value::String(t.to_string());
+        }
         let resp = self
-            .checked(reqwest::Method::POST, "/api/session", Some(&serde_json::json!({})))
+            .checked(reqwest::Method::POST, "/api/session", Some(&body))
             .await?;
         let v: Value = resp.json().await?;
         let inner = v.get("data").cloned().unwrap_or(v);
         Ok(serde_json::from_value(inner)?)
+    }
+
+    /// `GET /api/agent` — every agent (built-ins + config files).
+    pub async fn list_agents(&self) -> ClientResult<Vec<Value>> {
+        let resp = self
+            .checked(reqwest::Method::GET, "/api/agent", None)
+            .await?;
+        let v: Value = resp.json().await?;
+        Ok(v.get("data")
+            .and_then(|d| d.as_array())
+            .cloned()
+            .unwrap_or_default())
     }
 
     /// `GET /api/session/{id}/message` — full message history.

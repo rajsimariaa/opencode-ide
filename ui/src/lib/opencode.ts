@@ -30,6 +30,16 @@ export interface OcSession {
   tokens?: TokenTotals | null;
 }
 
+/** An agent known to the server (built-in or `.opencode/agents/*.md`). */
+export interface OcAgent {
+  id: string;
+  name?: string;
+  description?: string;
+  mode?: "primary" | "subagent" | "all";
+  color?: string;
+  hidden?: boolean;
+}
+
 export interface OcEvent {
   type: string;
   data: Record<string, unknown>;
@@ -132,7 +142,9 @@ export const oc = {
   stop: () => invoke<void>("opencode_stop"),
   status: () => invoke<OcStatus>("opencode_status"),
   sessions: () => invoke<OcSession[]>("opencode_sessions"),
-  createSession: () => invoke<OcSession>("opencode_session_create"),
+  createSession: (opts?: { agent?: string; title?: string }) =>
+    invoke<OcSession>("opencode_session_create", opts ?? {}),
+  agents: () => invoke<OcAgent[]>("opencode_agents"),
   messages: (sessionId: string) =>
     invoke<{ data: ChatMessage[] }>("opencode_messages", { sessionId }),
   prompt: (sessionId: string, text: string, files?: AttachSpec[]) =>

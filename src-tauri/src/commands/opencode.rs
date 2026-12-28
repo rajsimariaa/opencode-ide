@@ -200,16 +200,33 @@ pub async fn opencode_sessions(state: tauri::State<'_, AppState>) -> Result<Vec<
     .await
 }
 
-/// Create a new session in the current workspace.
+/// Create a new session in the current workspace, optionally pinned to an
+/// agent (`.opencode/agents/*.md` id or a built-in like `build`).
 #[tauri::command]
 pub async fn opencode_session_create(
     state: tauri::State<'_, AppState>,
+    agent: Option<String>,
+    title: Option<String>,
 ) -> Result<serde_json::Value, String> {
     with_api(&state, |api| {
         Box::pin(async move {
-            let s = api.create_session().await.map_err(|e| e.to_string())?;
+            let s = api
+                .create_session_as(agent.as_deref(), title.as_deref())
+                .await
+                .map_err(|e| e.to_string())?;
             Ok(serde_json::to_value(s).unwrap_or_default())
         })
+    })
+    .await
+}
+
+/// Every agent known to the server (built-ins + project config files).
+#[tauri::command]
+pub async fn opencode_agents(
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<serde_json::Value>, String> {
+    with_api(&state, |api| {
+        Box::pin(async move { api.list_agents().await.map_err(|e| e.to_string()) })
     })
     .await
 }

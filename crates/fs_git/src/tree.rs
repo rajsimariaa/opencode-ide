@@ -203,17 +203,15 @@ pub fn read_file(root: &Path, rel: &str) -> FsResult<FileContent> {
     })
 }
 
-/// Write a text file inside the workspace (parent directory must exist).
+/// Write a text file inside the workspace (missing parent directories are
+/// created — team/config writers rely on this for nested paths).
 pub fn write_file(root: &Path, rel: &str, content: &str) -> FsResult<()> {
     let path = resolve_in_root(root, rel)?;
     if path.is_dir() {
         return Err(FsError::InvalidPath(format!("{rel} is a directory")));
     }
     if let Some(parent) = path.parent().filter(|p| !p.is_dir()) {
-        return Err(FsError::NotFound(format!(
-            "{} (parent directory missing)",
-            parent.display()
-        )));
+        std::fs::create_dir_all(parent)?;
     }
     std::fs::write(&path, content)?;
     Ok(())

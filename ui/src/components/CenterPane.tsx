@@ -5,6 +5,7 @@ import { useUi, type CenterTab } from "../store";
 import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
 import { ChatPane } from "./ChatPane";
+import { TeamPanel } from "./TeamPanel";
 
 /** Diff tab content: fetches on mount, refresh button for re-diffing. */
 function DiffTab({ tab }: { tab: CenterTab }) {
@@ -38,6 +39,8 @@ function TabContent({ tab }: { tab: CenterTab }) {
       return tab.path ? <CodeEditor path={tab.path} /> : null;
     case "diff":
       return <DiffTab tab={tab} />;
+    case "team":
+      return <TeamPanel />;
   }
 }
 
