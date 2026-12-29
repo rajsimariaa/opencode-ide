@@ -7,6 +7,7 @@ import { CodeEditor } from "./CodeEditor";
 import { DiffView } from "./DiffView";
 import { ChatPane } from "./ChatPane";
 import { TeamPanel } from "./TeamPanel";
+import { SessionRail } from "./SessionRail";
 
 /** Diff tab content: fetches on mount, refresh button for re-diffing. */
 function DiffTab({ tab }: { tab: CenterTab }) {
@@ -101,9 +102,14 @@ export function CenterPane() {
           </div>
         ))}
       </div>
-      <div className="min-h-0 flex-1">
-        {/* key: each section keeps its own composer/attachments state */}
-        <TabContent key={active.id} tab={active} />
+      <div className="flex min-h-0 flex-1">
+        {/* Session history rail — one click opens any conversation in the
+            section on screen (chat sections only). */}
+        {active.kind === "chat" && <SessionRail tab={active} />}
+        <div className="min-w-0 flex-1">
+          {/* key: each section keeps its own composer/attachments state */}
+          <TabContent key={active.id} tab={active} />
+        </div>
       </div>
     </div>
   );

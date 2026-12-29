@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import type { AttachSpec } from "../lib/tauri";
+import { fs, type AttachSpec } from "../lib/tauri";
 import { describeTool } from "../lib/toolDesc";
+import { useUi } from "../store";
 import {
   oc,
   onOcEvent,
@@ -44,6 +45,29 @@ export interface RunResult {
   tokPerSec: number;
 }
 
+/** A file the current turn changed — the "working set" above the composer. */
+export interface ChangedFile {
+  /** Workspace-relative path (chips and diffs are keyed by it). */
+  path: string;
+  kind: "write" | "edit";
+  /** Content before the change (null when it could not be captured). */
+  before: string | null;
+  /** Content after the change, when it is known cheaply. */
+  after: string | null;
+  /** Marked reviewed by the user (chip dims instead of disappearing). */
+  kept: boolean;
+}
+
+/** A message the user parked while a run was going ("Add to queue"). */
+export interface QueuedPrompt {
+  sessionId: string;
+  text: string;
+  files?: AttachSpec[];
+  /** Mode preface (plan/ask) applied when the message finally goes out. */
+  prefix?: string;
+  queuedAt: number;
+}
+
 interface ChatState {
   status: OcStatus;
   sessions: OcSession[];
@@ -61,6 +85,12 @@ interface ChatState {
   activity: string | null;
   /** Stats of the last finished run (duration / tokens / throughput). */
   runResult: RunResult | null;
+  /** Tokens accumulated in the running turn (drives the working footer). */
+  liveTokens: number;
+  /** Files the current turn changed — the working set above the composer. */
+  changedFiles: ChangedFile[];
+  /** Messages parked mid-run by "Add to queue", each bound to its session. */
+  pendingQueue: QueuedPrompt[];
   /** Tool inputs keyed by call id (for HITL diff previews). */
   toolInputs: Record<string, Record<string, unknown>>;
   /** Active model of the current session (`Model.Ref` shape). */
@@ -85,7 +115,22 @@ interface ChatState {
   focusPersonalSession: () => Promise<void>;
   newSession: () => Promise<void>;
   deleteSession: (id: string) => Promise<void>;
-  sendPrompt: (text: string, files?: AttachSpec[]) => Promise<void>;
+  sendPrompt: (text: string, files?: AttachSpec[], prefix?: string) => Promise<void>;
+  /** Park a message until the run in `sessionId` finishes. */
+  queuePrompt: (
+    sessionId: string,
+    text: string,
+    files?: AttachSpec[],
+    prefix?: string,
+  ) => void;
+  /** Drop one parked message. */
+  dropQueued: (queuedAt: number) => void;
+  /** Send everything parked for `sessionId` (called when its run ends). */
+  flushQueue: (sessionId: string) => Promise<void>;
+  /** Mark a changed file as reviewed. */
+  keepChange: (path: string) => void;
+  /** Revert a changed file to its pre-change content. */
+  undoChange: (path: string) => Promise<void>;
   interrupt: () => Promise<void>;
   replyPermission: (requestId: string, decision: string) => Promise<void>;
   startServer: (root: string) => Promise<void>;
@@ -205,6 +250,96 @@ function personalSession(sessions: OcSession[]): OcSession | null {
   return own[0] ?? null;
 }
 
+// ---------- working set: files the current turn changed ----------
+
+/** Tools that write into the workspace. */
+const WRITE_TOOLS = new Set(["write", "edit", "patch"]);
+
+/**
+ * Pre-change snapshot of a file, captured when a write's input arrives.
+ * Best effort: if the tool already ran by the time we read, the snapshot
+ * equals the new content and is discarded, leaving Undo disabled rather
+ * than "undoing" to the wrong bytes.
+ */
+const beforeStash = new Map<string, string>();
+
+/** Absolute or workspace-relative tool path → workspace-relative. */
+function workspaceRel(path: string): string {
+  const root = useUi.getState().workspaceRoot;
+  if (!root) return path;
+  const normRoot = root.replace(/\\/g, "/").replace(/\/+$/, "");
+  const norm = path.replace(/\\/g, "/");
+  return norm.startsWith(normRoot + "/") ? norm.slice(normRoot.length + 1) : path;
+}
+
+/** Snapshot a file before a `write` lands (for Undo). */
+async function stashBefore(name: string, input: Record<string, unknown>): Promise<void> {
+  if (name !== "write") return; // edits restore through oldText/newText
+  const raw = (input.path ?? input.filePath) as string | undefined;
+  if (!raw) return;
+  const path = workspaceRel(raw);
+  try {
+    const { content } = await fs.read(path);
+    beforeStash.set(path, content);
+  } catch {
+    beforeStash.delete(path); // brand-new file — nothing to restore
+  }
+}
+
+/** One changed file from a completed write/edit tool call. */
+async function changeFromTool(
+  name: string,
+  input: Record<string, unknown>,
+): Promise<ChangedFile | null> {
+  if (!WRITE_TOOLS.has(name)) return null;
+  const raw = (input.path ?? input.filePath) as string | undefined;
+  if (!raw) return null;
+  const path = workspaceRel(raw);
+  const kind: ChangedFile["kind"] = name === "write" ? "write" : "edit";
+
+  if (kind === "edit") {
+    const oldText = typeof input.oldText === "string" ? input.oldText : null;
+    const newText = typeof input.newText === "string" ? input.newText : null;
+    try {
+      const disk = (await fs.read(path)).content;
+      const before = oldText != null && newText != null ? disk.replace(newText, oldText) : null;
+      return { path, kind, before: before !== disk ? before : null, after: disk, kept: false };
+    } catch {
+      return { path, kind, before: null, after: null, kept: false };
+    }
+  }
+
+  const after = typeof input.content === "string" ? input.content : null;
+  let before = beforeStash.get(path) ?? null;
+  if (before != null && before === after) before = null; // stale snapshot
+  return { path, kind, before, after, kept: false };
+}
+
+/** Every file the latest turn (last user message onward) changed. */
+async function changesFromMessages(msgs: ChatMessage[]): Promise<ChangedFile[]> {
+  let start = 0;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].type === "user") {
+      start = i;
+      break;
+    }
+  }
+  const out: ChangedFile[] = [];
+  const seen = new Set<string>();
+  for (const m of msgs.slice(start)) {
+    if (m.type !== "assistant") continue;
+    for (const p of m.content ?? []) {
+      if (p.type !== "tool" || p.state?.status !== "completed" || !p.state.input) continue;
+      const change = await changeFromTool(p.name, p.state.input);
+      if (change && !seen.has(change.path)) {
+        seen.add(change.path);
+        out.push(change);
+      }
+    }
+  }
+  return out;
+}
+
 export const useChat = create<ChatState>((set, get) => ({
   status: { state: "disconnected" },
   sessions: [],
@@ -219,6 +354,9 @@ export const useChat = create<ChatState>((set, get) => ({
   workingSince: null,
   activity: null,
   runResult: null,
+  liveTokens: 0,
+  changedFiles: [],
+  pendingQueue: [],
   toolInputs: {},
   currentModel: null,
   contextTokens: null,
@@ -292,6 +430,8 @@ export const useChat = create<ChatState>((set, get) => ({
       workingSince: null,
       activity: null,
       runResult: null,
+      liveTokens: 0,
+      changedFiles: [],
       // Run state belongs to the section's session: re-selecting the same
       // one keeps it (a run may still be going), switching sections clears
       // it until the session record says otherwise below.
@@ -305,6 +445,11 @@ export const useChat = create<ChatState>((set, get) => ({
     try {
       set({ messages: await loadMessages(id) });
       set({ permissions: await oc.permissions(id) });
+      // Working set of the latest turn (files it changed) for this session.
+      const loaded = get().messages;
+      void changesFromMessages(loaded).then((changedFiles) => {
+        if (get().activeSessionId === id) set({ changedFiles });
+      });
     } catch (e) {
       set({ error: String(e) });
     }
@@ -400,7 +545,7 @@ export const useChat = create<ChatState>((set, get) => ({
     }
   },
 
-  sendPrompt: async (text, files) => {
+  sendPrompt: async (text, files, prefix) => {
     if (!text.trim() && !files?.length) return;
     set({ error: null });
 
@@ -459,8 +604,9 @@ export const useChat = create<ChatState>((set, get) => ({
         workingSince: Date.now(),
         activity: "Sending…",
         runResult: null,
+        liveTokens: 0,
       }));
-      await oc.prompt(sessionId, text, files);
+      await oc.prompt(sessionId, prefix ? prefix + text : text, files);
     } catch (e) {
       set({
         busy: false,
@@ -468,6 +614,56 @@ export const useChat = create<ChatState>((set, get) => ({
         activity: null,
         error: String(e),
       });
+    }
+  },
+
+  queuePrompt: (sessionId, text, files, prefix) =>
+    set((s) => ({
+      pendingQueue: [
+        ...s.pendingQueue,
+        { sessionId, text, files, prefix, queuedAt: Date.now() },
+      ],
+    })),
+
+  dropQueued: (queuedAt) =>
+    set((s) => ({
+      pendingQueue: s.pendingQueue.filter((q) => q.queuedAt !== queuedAt),
+    })),
+
+  flushQueue: async (sessionId) => {
+    const { pendingQueue, busy } = get();
+    if (busy) return;
+    const mine = pendingQueue.filter((q) => q.sessionId === sessionId);
+    if (!mine.length) return;
+    set({ pendingQueue: pendingQueue.filter((q) => q.sessionId !== sessionId) });
+    for (let i = 0; i < mine.length; i++) {
+      await get().sendPrompt(mine[i].text, mine[i].files, mine[i].prefix);
+      if (get().error) {
+        // Put what did not go out back so nothing typed is lost.
+        const unsent = mine.slice(i + 1);
+        if (unsent.length) {
+          set((s) => ({ pendingQueue: [...s.pendingQueue, ...unsent] }));
+        }
+        return;
+      }
+    }
+  },
+
+  keepChange: (path) =>
+    set((s) => ({
+      changedFiles: s.changedFiles.map((c) =>
+        c.path === path ? { ...c, kept: true } : c,
+      ),
+    })),
+
+  undoChange: async (path) => {
+    const change = get().changedFiles.find((c) => c.path === path);
+    if (!change || change.before == null) return;
+    try {
+      await fs.write(path, change.before);
+      set((s) => ({ changedFiles: s.changedFiles.filter((c) => c.path !== path) }));
+    } catch (e) {
+      set({ error: `Undo failed for ${path}: ${String(e)}` });
     }
   },
 
@@ -673,6 +869,9 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
     case "session.tool.called": {
       const id = String(d.id ?? "");
       const input = d.input as Record<string, unknown> | undefined;
+      // Snapshot the file before a write lands so Undo has something to
+      // restore (best effort — see stashBefore).
+      if (input) void stashBefore(String(d.name ?? ""), input);
       set((s) => ({
         liveTools: s.liveTools.map((t) =>
           t.id === id
@@ -702,6 +901,21 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
         ),
         activity: "Thinking…",
       }));
+      // File-changing tools feed the working set above the composer.
+      const toolName =
+        get().liveTools.find((t) => t.id === id)?.name ?? String(d.name ?? "");
+      const toolInput = get().toolInputs[id];
+      if (toolInput && WRITE_TOOLS.has(toolName)) {
+        void changeFromTool(toolName, toolInput).then((change) => {
+          if (!change) return;
+          set((s) => ({
+            changedFiles: [
+              ...s.changedFiles.filter((x) => x.path !== change.path),
+              change,
+            ],
+          }));
+        });
+      }
       break;
     }
     case "session.tool.failed": {
@@ -730,12 +944,15 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
       // Context-window usage: the latest request's prompt size — fresh
       // input plus cache read/write is what actually sits in the window.
       const t = d.tokens as TokenTotals | undefined;
-      if (t) {
-        set({
-          contextTokens:
-            (t.input ?? 0) + (t.cache?.read ?? 0) + (t.cache?.write ?? 0),
-        });
-      }
+      set({
+        liveTokens: runTokens,
+        ...(t
+          ? {
+              contextTokens:
+                (t.input ?? 0) + (t.cache?.read ?? 0) + (t.cache?.write ?? 0),
+            }
+          : {}),
+      });
       break;
     }
 
@@ -759,6 +976,8 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
         workingSince: Date.now(),
         activity: "Thinking…",
         runResult: null,
+        liveTokens: 0,
+        changedFiles: [],
       });
       break;
     }
@@ -797,6 +1016,12 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
           console.warn("chat: history reload failed, keeping shown messages", e);
         }
       }
+      // Working set of this turn, then send anything the user parked
+      // while it was running ("Add to queue").
+      void changesFromMessages(get().messages).then((changedFiles) => {
+        if (get().activeSessionId === sid) set({ changedFiles });
+      });
+      if (sid) void get().flushQueue(sid);
       break;
     }
 
@@ -811,6 +1036,8 @@ async function handleEvent(e: OcEvent, set: SetFn, get: GetFn): Promise<void> {
           activity: null,
         });
       }
+      const sid = get().activeSessionId;
+      if (sid) void get().flushQueue(sid);
       break;
     }
 

@@ -56,8 +56,25 @@ opencode-ai` or your package manager of choice); the IDE spawns
 - **API keys & sign-in** — Settings (⚙) lets you enter provider API keys and
   do OAuth sign-ins (including OpenCode Go/Console); credentials are stored
   by the local opencode server, so your CLI shares them.
-- **Sessions** — create, switch, and **delete** sessions; opening a folder
-  with no existing session auto-creates one when you send your first message.
+- **Sessions** — create, switch, and **delete** sessions from the
+  **session rail** (a VS Code–style history sidebar: search box, the four
+  specialists grouped first with live status, token cost and last-active
+  time, then your own chats); opening a folder with no existing session
+  auto-creates one when you send your first message.
+- **Composer, Cursor-style** — a **Plan / Ask / Agent mode** chip that
+  shapes the request (plan-only, answer-only, or full agent with tools),
+  **`@file` mentions** that autocomplete workspace paths, and a **Send
+  split button**: while a run is going you can *steer* it (OpenCode
+  accepts a prompt mid-run and inserts it after the current step —
+  verified against the server), *queue* it (a pending chip that drains
+  when the run ends), or *stop & send*. A live footer reports
+  `Thinking… · 12s · 1.1k tokens`, and the current prompt **pins to the
+  top** of the transcript when you scroll back.
+- **Transcript density & change review** — completed tool runs collapse
+  into a single `✓ 5 steps` row (Compact/Verbose toggle, reasoning
+  folded), and a **changes strip** above the composer lists every file
+  the last turn touched with an inline diff, **Keep** (mark reviewed) and
+  **Undo** (restore the pre-change content).
 - **File explorer** — gitignore-aware tree with live `notify` updates and
   git status badges.
 - **Editor & diffs** — CodeMirror 6 viewer plus side-by-side/inline unified
